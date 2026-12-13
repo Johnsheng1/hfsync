@@ -1,0 +1,778 @@
+"""Low-disk BitTorrent/Magnet -> Multi-WebDAV sync engine with anti-abuse egress
+binding and automatic trackerslist.com integration.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import hashlib
+import json
+import logging
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    from tqdm import tqdm
+except ImportError:  # pragma: no cover
+    tqdm = None  # type: ignore
+
+from config import WebDAVTarget
+from trackers import fetch_trackers, format_aria2_trackers
+from transfer import TransferStats, format_bytes
+from webdav_client import WebDAVClient
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Minimal pure-Python Bencode decoder (zero external dependencies)
+# ---------------------------------------------------------------------------
+
+def _bdecode_at(data: bytes, idx: int) -> Tuple[Any, int]:
+    ch = data[idx : idx + 1]
+    if ch == b"i":
+        end = data.index(b"e", idx + 1)
+        return int(data[idx + 1 : end]), end + 1
+    if ch == b"l":
+        idx += 1
+        lst = []
+        while data[idx : idx + 1] != b"e":
+            val, idx = _bdecode_at(data, idx)
+            lst.append(val)
+        return lst, idx + 1
+    if ch == b"d":
+        idx += 1
+        dct: Dict[bytes, Any] = {}
+        while data[idx : idx + 1] != b"e":
+            key, idx = _bdecode_at(data, idx)
+            if not isinstance(key, bytes):
+                raise ValueError("Bencode dict key must be bytes")
+            val, idx = _bdecode_at(data, idx)
+            dct[key] = val
+        return dct, idx + 1
+    if b"0" <= ch <= b"9":
+        colon = data.index(b":", idx)
+        length = int(data[idx:colon])
+        start = colon + 1
+        end = start + length
+        return data[start:end], end
+    raise ValueError(f"Invalid bencode token at offset {idx}: {ch!r}")
+
+
+def bdecode(data: bytes) -> Any:
+    val, _ = _bdecode_at(data, 0)
+    return val
+
+
+def _bencode(obj: Any) -> bytes:
+    if isinstance(obj, int):
+        return f"i{obj}e".encode("ascii")
+    if isinstance(obj, bytes):
+        return f"{len(obj)}:".encode("ascii") + obj
+    if isinstance(obj, str):
+        b = obj.encode("utf-8")
+        return f"{len(b)}:".encode("ascii") + b
+    if isinstance(obj, list):
+        return b"l" + b"".join(_bencode(x) for x in obj) + b"e"
+    if isinstance(obj, dict):
+        items = sorted(
+            ((k.encode("utf-8") if isinstance(k, str) else k, v) for k, v in obj.items()),
+            key=lambda kv: kv[0],
+        )
+        return b"d" + b"".join(_bencode(k) + _bencode(v) for k, v in items) + b"e"
+    raise TypeError(f"Cannot bencode type {type(obj)}")
+
+
+@dataclass
+class TorrentFile:
+    index: int  # 1-based aria2 --select-file index
+    rel_path: str  # Relative path inside torrent (POSIX style)
+    size: int
+
+
+@dataclass
+class TorrentMeta:
+    name: str
+    info_hash: str
+    files: List[TorrentFile]
+    is_multi_file: bool
+
+
+def parse_torrent_file(torrent_path: str) -> TorrentMeta:
+    """Parse a .torrent file into TorrentMeta with 1-based aria2 file indices."""
+    raw = Path(torrent_path).read_bytes()
+    root = bdecode(raw)
+    if not isinstance(root, dict) or b"info" not in root:
+        raise ValueError(f"Invalid .torrent file (missing info dict): {torrent_path}")
+
+    info = root[b"info"]
+    info_hash = hashlib.sha1(_bencode(info)).hexdigest()
+
+    raw_name = info.get(b"name.utf-8") or info.get(b"name") or b"torrent"
+    name = raw_name.decode("utf-8", errors="replace")
+
+    files: List[TorrentFile] = []
+    if b"files" in info:
+        is_multi = True
+        for idx, entry in enumerate(info[b"files"], start=1):
+            parts = entry.get(b"path.utf-8") or entry.get(b"path") or []
+            decoded_parts = [p.decode("utf-8", errors="replace") for p in parts]
+            rel_path = "/".join(decoded_parts)
+            files.append(
+                TorrentFile(index=idx, rel_path=rel_path, size=int(entry[b"length"]))
+            )
+    else:
+        is_multi = False
+        files.append(TorrentFile(index=1, rel_path=name, size=int(info[b"length"])))
+
+    return TorrentMeta(
+        name=name, info_hash=info_hash, files=files, is_multi_file=is_multi
+    )
+
+
+# ---------------------------------------------------------------------------
+# BT Transfer Config & Engine
+# ---------------------------------------------------------------------------
+
+@dataclass
+class BTTransferConfig:
+    source: str  # magnet:?... or path to .torrent file
+    webdav_targets: List[WebDAVTarget] = field(default_factory=list)
+    project_name: Optional[str] = None  # Override remote subfolder name
+    include_patterns: List[str] = field(default_factory=list)
+    exclude_patterns: List[str] = field(default_factory=list)
+    overwrite: bool = False
+
+    # Disk protection
+    temp_dir: Optional[str] = None
+    max_disk_mb: Optional[int] = None
+    safety_margin_mb: int = 1024
+
+    # Anti-abuse egress settings
+    bt_interface: Optional[str] = None  # e.g. wg0, warp, tun0, or egress IPv4/IPv6
+    bt_proxy: Optional[str] = None  # e.g. http://127.0.0.1:7890 or socks5://...
+    bt_disable_ipv6: bool = False  # IPv6 enabled by default (set True to disable IPv6)
+    bt_require_crypto: bool = True  # Force BT protocol encryption
+    bt_disable_dht: bool = False  # Optional strict anti-leak
+    bt_require_egress: bool = False  # Hard guard: refuse BT if no egress configured
+
+    # Trackerslist settings
+    tracker_preset: str = "best"  # best | all | http | best_ip | all_ip | none
+    tracker_url: Optional[str] = None
+    extra_trackers: List[str] = field(default_factory=list)
+    tracker_cache_dir: Optional[str] = None
+
+    # aria2c & network settings
+    aria2_bin: str = "aria2c"
+    aria2_max_speed: Optional[str] = None
+    bt_max_peers: int = 80
+    chunk_size: int = 1024 * 1024
+    connect_timeout: int = 30
+    read_timeout: int = 300
+    retries: int = 3
+    retry_delay: float = 3.0
+    dry_run: bool = False
+    verbose: bool = False
+
+
+def verify_egress_interface(iface: str) -> bool:
+    """Verify that a Linux network interface exists and is UP (if not an IP literal)."""
+    # If iface looks like an IP address, skip /sys/class/net check
+    if "." in iface or ":" in iface:
+        return True
+    sys_path = Path(f"/sys/class/net/{iface}")
+    if os.name != "nt" and Path("/sys/class/net").exists():
+        if not sys_path.exists():
+            return False
+        operstate_file = sys_path / "operstate"
+        if operstate_file.exists():
+            state = operstate_file.read_text(encoding="utf-8").strip().lower()
+            # WireGuard/TUN interfaces often report 'unknown' when UP
+            return state in ("up", "unknown")
+    return True
+
+
+def build_batches(
+    items: List[Tuple[TorrentFile, List[Tuple[str, str]]]],
+    max_batch_bytes: int,
+) -> Tuple[List[List[Tuple[TorrentFile, List[Tuple[str, str]]]]], List[TorrentFile]]:
+    """Group torrent files into batches that each fit within `max_batch_bytes`.
+
+    Returns (batches, oversized_files).
+    """
+    batches: List[List[Tuple[TorrentFile, List[Tuple[str, str]]]]] = []
+    oversized: List[TorrentFile] = []
+    current_batch: List[Tuple[TorrentFile, List[Tuple[str, str]]]] = []
+    current_size = 0
+
+    for tf, targets in items:
+        if tf.size > max_batch_bytes:
+            oversized.append(tf)
+            continue
+        if current_batch and (current_size + tf.size > max_batch_bytes):
+            batches.append(current_batch)
+            current_batch = []
+            current_size = 0
+        current_batch.append((tf, targets))
+        current_size += tf.size
+
+    if current_batch:
+        batches.append(current_batch)
+    return batches, oversized
+
+
+class BTSyncEngine:
+    """Low-disk BitTorrent downloader + multi-WebDAV uploader with egress protection."""
+
+    def __init__(self, config: BTTransferConfig) -> None:
+        self.config = config
+        if not config.webdav_targets:
+            raise ValueError("At least one WebDAV target must be configured.")
+
+        self.targets = list(config.webdav_targets)
+        self.webdav_clients: Dict[str, WebDAVClient] = {
+            t.name: WebDAVClient(
+                base_url=t.url,
+                username=t.username,
+                password=t.password,
+                verify_ssl=t.verify_ssl,
+                connect_timeout=config.connect_timeout,
+                read_timeout=max(config.read_timeout, 300),
+            )
+            for t in self.targets
+        }
+        self.aria2_path = shutil.which(config.aria2_bin)
+        self._stop_event = threading.Event()
+        self._tracker_str: str = ""
+
+    def request_stop(self) -> None:
+        self._stop_event.set()
+
+    def _validate_egress(self) -> None:
+        has_egress = bool(self.config.bt_interface or self.config.bt_proxy)
+        if self.config.bt_require_egress and not has_egress:
+            raise RuntimeError(
+                "防 Abuse 保护已开启 (bt_require_egress=true)，但未配置任何 BT 出口！\n"
+                "请使用 --bt-interface <wg0/warp/tun0> 或 --bt-proxy <url>，"
+                "或通过 `hfsync bt config` 保存默认出口。"
+            )
+        if self.config.bt_interface:
+            if not verify_egress_interface(self.config.bt_interface):
+                raise RuntimeError(
+                    f"指定的 BT 出口网卡 '{self.config.bt_interface}' 不存在或未启动！"
+                    "为防止泄露真实 VPS IP 触发 Abuse，已中止下载。"
+                )
+            logger.info(
+                "[anti-abuse] BT egress bound to interface/IP: %s (disable_ipv6=%s)",
+                self.config.bt_interface,
+                self.config.bt_disable_ipv6,
+            )
+        if self.config.bt_proxy:
+            logger.info("[anti-abuse] BT proxy configured: %s", self.config.bt_proxy)
+
+    def _load_trackers(self) -> str:
+        if self.config.tracker_preset == "none" and not self.config.tracker_url:
+            return format_aria2_trackers(self.config.extra_trackers)
+        cache_dir = (
+            Path(self.config.tracker_cache_dir)
+            if self.config.tracker_cache_dir
+            else None
+        )
+        trackers = fetch_trackers(
+            preset=self.config.tracker_preset,
+            custom_url=self.config.tracker_url,
+            extra_trackers=self.config.extra_trackers,
+            cache_dir=cache_dir,
+            proxy=self.config.bt_proxy if (self.config.bt_proxy and self.config.bt_proxy.startswith("http")) else None,
+        )
+        logger.info(
+            "[trackers] Loaded %d trackers (preset=%s)",
+            len(trackers),
+            self.config.tracker_preset,
+        )
+        return format_aria2_trackers(trackers)
+
+    def _build_aria2_cmd_prefix(self, work_dir: str) -> List[str]:
+        if not self.aria2_path:
+            raise RuntimeError(
+                f"aria2c binary '{self.config.aria2_bin}' not found in PATH. "
+                "Please install aria2 (`sudo apt install aria2`)."
+            )
+
+        prefix: List[str] = []
+        proxy = self.config.bt_proxy
+        if proxy and proxy.lower().startswith("socks"):
+            pc = shutil.which("proxychains4") or shutil.which("proxychains")
+            if not pc:
+                raise RuntimeError(
+                    "aria2c 原生不支持 SOCKS5 代理转发 BT 流量，且未检测到 proxychains4。\n"
+                    "推荐方案：\n"
+                    "  1. 使用 WireGuard / Cloudflare WARP 虚拟网卡并指定 --bt-interface warp (或 wg0) [最稳妥，全 TCP+UDP 防泄露]\n"
+                    "  2. 或安装 proxychains4 并在 /etc/proxychains4.conf 配置 SOCKS5。"
+                )
+            prefix.extend([pc, "-q"])
+
+        cmd = prefix + [
+            self.aria2_path,
+            "--dir",
+            work_dir,
+            "--seed-time=0",
+            "--file-allocation=none",
+            "--allow-overwrite=true",
+            "--auto-file-renaming=false",
+            "--bt-remove-unselected-file=true",
+            "--bt-max-peers",
+            str(self.config.bt_max_peers),
+            "--console-log-level=warn",
+            "--summary-interval=0",
+        ]
+        if self.config.bt_interface:
+            cmd.extend(["--interface", self.config.bt_interface])
+        if self.config.bt_disable_ipv6:
+            cmd.extend(["--disable-ipv6=true", "--enable-dht6=false"])
+        else:
+            cmd.extend(["--disable-ipv6=false", "--enable-dht6=true"])
+        if self.config.bt_require_crypto:
+            cmd.extend(["--bt-require-crypto=true", "--bt-min-crypto-level=arc4"])
+        if self.config.bt_disable_dht:
+            cmd.append("--enable-dht=false")
+        if proxy and proxy.lower().startswith("http"):
+            cmd.extend(["--all-proxy", proxy])
+        if self.config.aria2_max_speed:
+            cmd.extend(["--max-overall-download-limit", self.config.aria2_max_speed])
+        if self._tracker_str:
+            cmd.extend(["--bt-tracker", self._tracker_str])
+        return cmd
+
+    def _run_aria2(self, cmd: List[str], label: str) -> None:
+        logger.debug("[%s] Running: %s", label, " ".join(cmd[:12]) + " ...")
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            output_lines: List[str] = []
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if self._stop_event.is_set():
+                    proc.terminate()
+                    raise KeyboardInterrupt("BT transfer interrupted by user")
+                stripped = line.strip()
+                if stripped:
+                    output_lines.append(stripped)
+                    if self.config.verbose:
+                        logger.debug("[aria2c] %s", stripped)
+            rc = proc.wait()
+            if rc != 0:
+                tail = " | ".join(output_lines[-5:])
+                raise RuntimeError(f"aria2c failed (code {rc}) during {label}: {tail}")
+        except BaseException:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            raise
+        finally:
+            if proc.stdout is not None:
+                proc.stdout.close()
+
+    def _resolve_torrent_file(self, meta_dir: str) -> str:
+        """Return a local .torrent file path (fetching metadata if source is magnet)."""
+        src = self.config.source.strip()
+        if os.path.isfile(src):
+            return src
+        if src.startswith("magnet:"):
+            logger.info("[bt] Fetching torrent metadata from magnet link...")
+            cmd = self._build_aria2_cmd_prefix(meta_dir) + [
+                "--bt-metadata-only=true",
+                "--bt-save-metadata=true",
+                src,
+            ]
+            self._run_aria2(cmd, "magnet-metadata")
+            torrents = sorted(Path(meta_dir).glob("*.torrent"))
+            if not torrents:
+                raise RuntimeError(
+                    "aria2c completed metadata fetch but no .torrent file was saved."
+                )
+            return str(torrents[0])
+        raise FileNotFoundError(
+            f"Unsupported BT source '{src}'. Provide a magnet:? link or local .torrent file."
+        )
+
+    def _compute_disk_budget_bytes(self, temp_dir: str) -> int:
+        free_bytes = shutil.disk_usage(temp_dir).free
+        safety_bytes = self.config.safety_margin_mb * 1024 * 1024
+        usable = max(0, free_bytes - safety_bytes)
+        if self.config.max_disk_mb is not None:
+            usable = min(usable, max(0, self.config.max_disk_mb * 1024 * 1024))
+        return usable
+
+    def _matches_filters(self, path: str) -> bool:
+        if self.config.include_patterns:
+            if not any(fnmatch.fnmatch(path, p) for p in self.config.include_patterns):
+                return False
+        if self.config.exclude_patterns:
+            if any(fnmatch.fnmatch(path, p) for p in self.config.exclude_patterns):
+                return False
+        return True
+
+    def _remote_path_for(
+        self, target: WebDAVTarget, project_name: str, tf: TorrentFile
+    ) -> str:
+        base = target.remote_dir.strip("/")
+        if not base:
+            base = project_name.strip("/")
+        return f"{base}/{tf.rel_path.lstrip('/')}"
+
+    def _upload_file_to_targets(
+        self,
+        local_path: str,
+        tf: TorrentFile,
+        target_paths: List[Tuple[str, str]],
+    ) -> None:
+        def _upload_one(tname: str, rpath: str) -> None:
+            client = self.webdav_clients[tname]
+            size = os.path.getsize(local_path)
+            label = (
+                f"Upload[{tname}] {os.path.basename(tf.rel_path)}"
+                if len(self.targets) > 1
+                else f"Upload {os.path.basename(tf.rel_path)}"
+            )
+            last_err: Optional[Exception] = None
+            for attempt in range(1, max(1, self.config.retries) + 1):
+                if self._stop_event.is_set():
+                    raise KeyboardInterrupt("Interrupted")
+                pbar = (
+                    tqdm(
+                        total=size,
+                        unit="B",
+                        unit_scale=True,
+                        unit_divisor=1024,
+                        desc=label,
+                        leave=False,
+                    )
+                    if tqdm is not None
+                    else None
+                )
+                try:
+                    client.upload_file(
+                        local_path=local_path,
+                        remote_path=rpath,
+                        chunk_size=self.config.chunk_size,
+                        progress_cb=pbar.update if pbar else None,
+                    )
+                    return
+                except Exception as exc:
+                    last_err = exc
+                    if attempt < self.config.retries:
+                        time.sleep(self.config.retry_delay * attempt)
+                finally:
+                    if pbar is not None:
+                        pbar.close()
+            assert last_err is not None
+            raise last_err
+
+        if len(target_paths) == 1:
+            _upload_one(*target_paths[0])
+            return
+
+        errors: List[str] = []
+        with ThreadPoolExecutor(max_workers=len(target_paths)) as pool:
+            futs = {
+                pool.submit(_upload_one, tn, rp): tn for tn, rp in target_paths
+            }
+            for fut in as_completed(futs):
+                tn = futs[fut]
+                try:
+                    fut.result()
+                except Exception as exc:
+                    errors.append(f"{tn}: {exc}")
+        if errors:
+            raise RuntimeError("; ".join(errors))
+
+    def run(self) -> TransferStats:
+        self._validate_egress()
+        self._tracker_str = self._load_trackers()
+
+        temp_dir_obj = None
+        if self.config.temp_dir:
+            os.makedirs(self.config.temp_dir, exist_ok=True)
+            base_temp = self.config.temp_dir
+        else:
+            temp_dir_obj = tempfile.TemporaryDirectory(prefix="hfsync_bt_")
+            base_temp = temp_dir_obj.name
+
+        try:
+            meta_dir = os.path.join(base_temp, "meta")
+            os.makedirs(meta_dir, exist_ok=True)
+            torrent_path = self._resolve_torrent_file(meta_dir)
+            meta = parse_torrent_file(torrent_path)
+            project_name = self.config.project_name or meta.name
+
+            filtered = [f for f in meta.files if self._matches_filters(f.rel_path)]
+            stats = TransferStats(
+                total_files=len(filtered),
+                total_bytes=sum(f.size for f in filtered),
+            )
+            logger.info(
+                "[bt] Torrent '%s' (hash=%s): %d files, total %s. Targets: %s",
+                meta.name,
+                meta.info_hash[:12],
+                stats.total_files,
+                format_bytes(stats.total_bytes),
+                ", ".join(t.name for t in self.targets),
+            )
+            if not filtered:
+                return stats
+
+            if not self.config.dry_run:
+                for t in self.targets:
+                    logger.info("Checking WebDAV [%s] at %s...", t.name, t.url)
+                    self.webdav_clients[t.name].check_connection()
+
+            pending: List[Tuple[TorrentFile, List[Tuple[str, str]]]] = []
+            for tf in filtered:
+                needed: List[Tuple[str, str]] = []
+                for t in self.targets:
+                    rpath = self._remote_path_for(t, project_name, tf)
+                    if not self.config.overwrite and not self.config.dry_run:
+                        rsize = self.webdav_clients[t.name].get_remote_file_size(rpath)
+                        if rsize is not None and rsize == tf.size:
+                            continue
+                    needed.append((t.name, rpath))
+                if not needed:
+                    logger.info("[skip] Already on all targets: %s", tf.rel_path)
+                    stats.skipped_files += 1
+                    stats.skipped_bytes += tf.size
+                else:
+                    pending.append((tf, needed))
+
+            if self.config.dry_run:
+                for tf, needed in pending:
+                    dests = ", ".join(f"{n}:{p}" for n, p in needed)
+                    logger.info(
+                        "[dry-run] #%d %s (%s) -> %s",
+                        tf.index,
+                        tf.rel_path,
+                        format_bytes(tf.size),
+                        dests,
+                    )
+                return stats
+
+            if not pending:
+                logger.info("All torrent files are already up-to-date on all targets!")
+                return stats
+
+            max_batch_bytes = self._compute_disk_budget_bytes(base_temp)
+            batches, oversized = build_batches(pending, max_batch_bytes)
+            for tf in oversized:
+                logger.error(
+                    "[oversized] File '%s' (%s) exceeds VPS disk budget (%s); "
+                    "skipping to protect disk.",
+                    tf.rel_path,
+                    format_bytes(tf.size),
+                    format_bytes(max_batch_bytes),
+                )
+                stats.failed_files.append(tf.rel_path)
+
+            logger.info(
+                "[bt] Planned %d low-disk batch(es) (budget=%s per batch).",
+                len(batches),
+                format_bytes(max_batch_bytes),
+            )
+
+            for b_idx, batch in enumerate(batches, start=1):
+                if self._stop_event.is_set():
+                    break
+                indices = ",".join(str(tf.index) for tf, _ in batch)
+                batch_bytes = sum(tf.size for tf, _ in batch)
+                logger.info(
+                    "[batch %d/%d] Downloading %d file(s) (%s) [--select-file=%s]",
+                    b_idx,
+                    len(batches),
+                    len(batch),
+                    format_bytes(batch_bytes),
+                    indices,
+                )
+                batch_dir = os.path.join(base_temp, f"batch_{b_idx}")
+                os.makedirs(batch_dir, exist_ok=True)
+                try:
+                    cmd = self._build_aria2_cmd_prefix(batch_dir) + [
+                        f"--select-file={indices}",
+                        torrent_path,
+                    ]
+                    self._run_aria2(cmd, f"bt-batch-{b_idx}")
+
+                    for tf, target_paths in batch:
+                        if self._stop_event.is_set():
+                            break
+                        local_path = (
+                            os.path.join(batch_dir, meta.name, *tf.rel_path.split("/"))
+                            if meta.is_multi_file
+                            else os.path.join(batch_dir, tf.rel_path)
+                        )
+                        if not os.path.exists(local_path):
+                            logger.error(
+                                "[failed] Expected downloaded file missing: %s",
+                                local_path,
+                            )
+                            stats.failed_files.append(tf.rel_path)
+                            continue
+                        try:
+                            self._upload_file_to_targets(local_path, tf, target_paths)
+                            stats.transferred_files += 1
+                            stats.transferred_bytes += tf.size
+                            dests = ", ".join(f"{n}:{p}" for n, p in target_paths)
+                            logger.info(
+                                "[done] %s (%s) -> %s",
+                                tf.rel_path,
+                                format_bytes(tf.size),
+                                dests,
+                            )
+                        except Exception as exc:
+                            logger.error("[failed] Upload %s: %s", tf.rel_path, exc)
+                            stats.failed_files.append(tf.rel_path)
+                        finally:
+                            try:
+                                if os.path.exists(local_path):
+                                    os.remove(local_path)
+                            except OSError:
+                                pass
+                finally:
+                    shutil.rmtree(batch_dir, ignore_errors=True)
+
+            return stats
+        finally:
+            if temp_dir_obj is not None:
+                temp_dir_obj.cleanup()
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="bt_transfer",
+        description="低磁盘 BT/磁力 -> 多 WebDAV 自动上传引擎（支持出口绑定防 Abuse + 自动 TrackersList）",
+    )
+    parser.add_argument("source", help="磁力链接 (magnet:?...) 或本地 .torrent 文件路径")
+    parser.add_argument("--project-name", default=None)
+    parser.add_argument("--include", action="append", default=[])
+    parser.add_argument("--exclude", action="append", default=[])
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--temp-dir", default=None)
+    parser.add_argument("--max-disk-mb", type=int, default=None)
+    parser.add_argument("--safety-margin-mb", type=int, default=1024)
+    parser.add_argument("--bt-interface", default=None)
+    parser.add_argument("--bt-proxy", default=None)
+    parser.add_argument("--disable-ipv6", action="store_true")
+    parser.add_argument("--no-crypto", action="store_true")
+    parser.add_argument("--disable-dht", action="store_true")
+    parser.add_argument("--require-egress", action="store_true")
+    parser.add_argument("--tracker-preset", default="best")
+    parser.add_argument("--tracker-url", default=None)
+    parser.add_argument("--tracker", action="append", default=[])
+    parser.add_argument("--tracker-cache-dir", default=None)
+    parser.add_argument("--aria2-bin", default="aria2c")
+    parser.add_argument("--aria2-max-speed", default=None)
+    parser.add_argument("--bt-max-peers", type=int, default=80)
+    parser.add_argument("--retries", type=int, default=3)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    targets_env = os.environ.get("HFSYNC_TARGETS_JSON")
+    if not targets_env:
+        logging.error("HFSYNC_TARGETS_JSON environment variable is required.")
+        return 1
+    targets = [
+        WebDAVTarget(
+            name=item["name"],
+            url=item["url"],
+            username=item.get("user") or item.get("username"),
+            password=item.get("pass") or item.get("password"),
+            remote_dir=item.get("remote_dir", ""),
+            verify_ssl=bool(item.get("verify_ssl", True)),
+        )
+        for item in json.loads(targets_env)
+    ]
+
+    cfg = BTTransferConfig(
+        source=args.source,
+        webdav_targets=targets,
+        project_name=args.project_name,
+        include_patterns=args.include,
+        exclude_patterns=args.exclude,
+        overwrite=args.overwrite,
+        temp_dir=args.temp_dir,
+        max_disk_mb=args.max_disk_mb,
+        safety_margin_mb=args.safety_margin_mb,
+        bt_interface=args.bt_interface,
+        bt_proxy=args.bt_proxy,
+        bt_disable_ipv6=args.disable_ipv6,
+        bt_require_crypto=not args.no_crypto,
+        bt_disable_dht=args.disable_dht,
+        bt_require_egress=args.require_egress,
+        tracker_preset=args.tracker_preset,
+        tracker_url=args.tracker_url,
+        extra_trackers=args.tracker,
+        tracker_cache_dir=args.tracker_cache_dir,
+        aria2_bin=args.aria2_bin,
+        aria2_max_speed=args.aria2_max_speed,
+        bt_max_peers=args.bt_max_peers,
+        retries=args.retries,
+        dry_run=args.dry_run,
+        verbose=args.verbose,
+    )
+
+    engine = BTSyncEngine(cfg)
+
+    def _on_sig(signum, _frame):
+        logging.warning("Received signal %s, stopping BT sync...", signum)
+        engine.request_stop()
+
+    signal.signal(signal.SIGINT, _on_sig)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _on_sig)
+
+    try:
+        stats = engine.run()
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        logging.error("Fatal error: %s", exc)
+        return 1
+
+    logging.info(
+        "Summary: total=%d (%s), transferred=%d (%s), skipped=%d (%s), failed=%d",
+        stats.total_files,
+        format_bytes(stats.total_bytes),
+        stats.transferred_files,
+        format_bytes(stats.transferred_bytes),
+        stats.skipped_files,
+        format_bytes(stats.skipped_bytes),
+        len(stats.failed_files),
+    )
+    return 2 if stats.failed_files else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

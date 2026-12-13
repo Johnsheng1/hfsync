@@ -96,15 +96,31 @@ hfsync bt "magnet:?xt=urn:btih:..." -d main,backup
 hfsync bt /path/to/file.torrent -d main --bt-interface warp
 ```
 
-### 3. BT 防 Abuse 出口与 TrackersList 配置
+### 3. BT 防 Abuse 出口、单栈 IPv4/IPv6 隔离与自动恢复
+
+在双栈网卡（同时拥有 IPv4 和 IPv6）上，可以通过 `--ip-mode` 单独禁用 IPv4 或 IPv6：
+- `dual`（默认）：IPv4 + IPv6 双栈；
+- `ipv6`：**仅走 IPv6（彻底禁止 IPv4）**，自动关闭 IPv4 DHT、过滤纯 IPv4 Tracker、绑定网卡全局 IPv6 地址，并在 Linux root 下启用专属用户 `hfsync-bt` 的临时 `iptables` 规则链 `HFSYNC_BT_GUARD` 拦截 IPv4 出站（不影响 SSH、WebDAV 上传或任何其他服务）；
+- `ipv4`：**仅走 IPv4（彻底禁止 IPv6）**，关闭 IPv6/DHT6 并启用临时 `ip6tables` 规则链 `HFSYNC_BT_GUARD`。
+
+**自动恢复机制**：规则链仅在 `aria2c` 下载期间生效，下载结束、发生异常、`Ctrl+C` / `SIGTERM` 或进程退出时自动撤销并删除 `HFSYNC_BT_GUARD` 链；即使极端情况下进程被 `kill -9`，也可随时运行 `hfsync bt restore` 一键清理（且规则不落盘，重启亦自动恢复）。
 
 ```bash
-# 保存默认 BT 出口（如绑定 WARP/WireGuard 网卡或 IPv6 出口，默认开启 IPv6）
+# 保存默认 BT 出口与仅 IPv6 模式（自动启用内核隔离 + 自动恢复）
 hfsync bt config \
-  --interface warp \
+  --interface eth0 \
+  --ip-mode ipv6 \
+  --strict-ip true \
   --require-egress true \
   --require-crypto true \
   --tracker-preset best
+
+# 临时单次覆盖为仅 IPv4 或仅 IPv6
+hfsync bt "magnet:?xt=urn:btih:..." --bt-interface eth0 --ip-mode ipv6
+hfsync bt "magnet:?xt=urn:btih:..." --bt-interface warp --ip-mode ipv4
+
+# 手动检查/清理防火墙规则（正常退出会自动清理，无需手动执行）
+hfsync bt restore
 
 # 手动刷新并查看 trackerslist.com 的 Tracker 列表
 hfsync bt trackers --preset best --refresh

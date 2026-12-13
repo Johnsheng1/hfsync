@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Dict
 from urllib.parse import unquote, urlparse
 
+import bt_egress_guard
 import bt_transfer
 import hfsync
 import http_transfer
@@ -411,6 +412,79 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
             stats2 = http_transfer.HTTPSyncEngine(cfg).run()
             self.assertEqual(stats2.skipped_files, 1)
             self.assertEqual(stats2.transferred_files, 0)
+
+    def test_bt_ip_mode_filtering_and_guard_auto_restore(self) -> None:
+        from unittest.mock import patch
+
+        # 1. Tracker IPv4/IPv6 filtering
+        sample_trackers = [
+            "udp://tracker.opentrackr.org:1337/announce",
+            "http://1.2.3.4:8080/announce",
+            "http://[2001:db8::1]:8080/announce",
+        ]
+        v6_only = bt_egress_guard.filter_trackers_by_ip_mode(sample_trackers, "ipv6")
+        self.assertEqual(
+            v6_only,
+            [
+                "udp://tracker.opentrackr.org:1337/announce",
+                "http://[2001:db8::1]:8080/announce",
+            ],
+        )
+        v4_only = bt_egress_guard.filter_trackers_by_ip_mode(sample_trackers, "ipv4")
+        self.assertEqual(
+            v4_only,
+            [
+                "udp://tracker.opentrackr.org:1337/announce",
+                "http://1.2.3.4:8080/announce",
+            ],
+        )
+
+        # 2. Interface IP literal resolution
+        self.assertEqual(
+            bt_egress_guard.resolve_interface_ip("2001:db8::99", "ipv6"),
+            "2001:db8::99",
+        )
+        self.assertIsNone(bt_egress_guard.resolve_interface_ip("2001:db8::99", "ipv4"))
+
+        # 3. Verify BTEgressGuard installs iptables chain and ALWAYS auto-restores on exception
+        executed_cmds = []
+
+        def fake_run_quiet(cmd):
+            executed_cmds.append(cmd)
+            if cmd[1] == "-C":
+                # Simulate jump rule exists during cleanup after install
+                return 0 if any(c[:3] == ["iptables", "-I", "OUTPUT"] for c in executed_cmds) else 1
+            return 0
+
+        with (
+            patch.object(bt_egress_guard.os, "name", "posix"),
+            patch.object(bt_egress_guard.os, "geteuid", create=True, return_value=0),
+            patch.object(
+                bt_egress_guard.shutil,
+                "which",
+                side_effect=lambda b: f"/usr/sbin/{b}" if b in ("iptables", "runuser") else None,
+            ),
+            patch.object(bt_egress_guard, "_ensure_bt_system_user", return_value=True),
+            patch.object(bt_egress_guard, "_run_quiet", side_effect=fake_run_quiet),
+        ):
+            try:
+                with bt_egress_guard.BTEgressGuard(ip_mode="ipv6", strict=True) as guard:
+                    self.assertEqual(guard.active_tool, "iptables")
+                    wrapped = guard.wrap_command(["aria2c", "magnet:?xt=test"])
+                    self.assertEqual(
+                        wrapped,
+                        ["/usr/sbin/runuser", "-u", "hfsync-bt", "--", "aria2c", "magnet:?xt=test"],
+                    )
+                    raise RuntimeError("simulated crash")
+            except RuntimeError:
+                pass
+
+            # Confirm chain was created, inserted, AND auto-restored (deleted) on exception
+            self.assertIn(["iptables", "-N", "HFSYNC_BT_GUARD"], executed_cmds)
+            self.assertIn(["iptables", "-I", "OUTPUT", "1", "-j", "HFSYNC_BT_GUARD"], executed_cmds)
+            self.assertIn(["iptables", "-D", "OUTPUT", "-j", "HFSYNC_BT_GUARD"], executed_cmds)
+            self.assertIn(["iptables", "-F", "HFSYNC_BT_GUARD"], executed_cmds)
+            self.assertIn(["iptables", "-X", "HFSYNC_BT_GUARD"], executed_cmds)
 
 
 if __name__ == "__main__":

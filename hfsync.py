@@ -40,6 +40,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "bt": {
         "interface": "",
         "proxy": "",
+        "ip_mode": "dual",
+        "strict_ip": True,
         "disable_ipv6": False,
         "require_crypto": True,
         "disable_dht": False,
@@ -802,6 +804,8 @@ def cmd_bt_config(args: argparse.Namespace) -> int:
     updates = {
         "interface": args.interface,
         "proxy": args.proxy,
+        "ip_mode": args.ip_mode,
+        "strict_ip": args.strict_ip,
         "disable_ipv6": args.disable_ipv6,
         "require_crypto": args.require_crypto,
         "disable_dht": args.disable_dht,
@@ -810,6 +814,10 @@ def cmd_bt_config(args: argparse.Namespace) -> int:
         "tracker_url": args.tracker_url,
         "max_peers": args.max_peers,
     }
+    if args.disable_ipv6 is True and args.ip_mode is None:
+        updates["ip_mode"] = "ipv4"
+    elif args.disable_ipv6 is False and args.ip_mode is None and bt_cfg.get("ip_mode") == "ipv4":
+        updates["ip_mode"] = "dual"
     for k, v in updates.items():
         if v is not None:
             bt_cfg[k] = v
@@ -818,6 +826,18 @@ def cmd_bt_config(args: argparse.Namespace) -> int:
         save_config(cfg)
         print(f"BT 防 Abuse 与 Tracker 配置已保存到 {CONFIG_FILE}")
     print(json.dumps(bt_cfg, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_bt_restore(_args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(APP_DIR))
+    from bt_egress_guard import restore_bt_firewall
+
+    cleaned = restore_bt_firewall()
+    if cleaned:
+        print(f"已自动恢复网络规则，清理了: {', '.join(cleaned)} (HFSYNC_BT_GUARD)")
+    else:
+        print("当前无残留的 HFSYNC_BT_GUARD 防火墙规则，网络状态已正常。")
     return 0
 
 
@@ -873,7 +893,15 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
 
     bt_interface = args.bt_interface if args.bt_interface is not None else bt_cfg.get("interface", "")
     bt_proxy = args.bt_proxy if args.bt_proxy is not None else bt_cfg.get("proxy", "")
-    disable_ipv6 = True if args.disable_ipv6 else bt_cfg.get("disable_ipv6", False)
+    if args.ip_mode:
+        ip_mode = args.ip_mode
+    elif args.disable_ipv6:
+        ip_mode = "ipv4"
+    else:
+        ip_mode = bt_cfg.get("ip_mode", "dual")
+        if ip_mode == "dual" and bt_cfg.get("disable_ipv6", False):
+            ip_mode = "ipv4"
+    strict_ip = False if args.no_strict_ip else bool(bt_cfg.get("strict_ip", True))
     require_crypto = bt_cfg.get("require_crypto", True) if not args.no_crypto else False
     disable_dht = True if args.disable_dht else bt_cfg.get("disable_dht", False)
     require_egress = True if args.require_egress else bt_cfg.get("require_egress", False)
@@ -894,6 +922,8 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
         str(max_disk_mb),
         "--safety-margin-mb",
         str(safety_margin_mb),
+        "--ip-mode",
+        ip_mode,
         "--tracker-preset",
         tracker_preset,
         "--tracker-cache-dir",
@@ -907,8 +937,8 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
         cmd.extend(["--bt-interface", bt_interface])
     if bt_proxy:
         cmd.extend(["--bt-proxy", bt_proxy])
-    if disable_ipv6:
-        cmd.append("--disable-ipv6")
+    if not strict_ip:
+        cmd.append("--no-strict-ip")
     if not require_crypto:
         cmd.append("--no-crypto")
     if disable_dht:
@@ -939,7 +969,7 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
     egress_desc = bt_interface or bt_proxy or "直连(未指定出口)"
     print(f"BT 源: {project_name} -> {dest_summary}")
     print(
-        f"出口/防Abuse: {egress_desc} | IPv6={'关闭' if disable_ipv6 else '开启'} | "
+        f"出口/防Abuse: {egress_desc} | IP模式={ip_mode} (内核隔离={'开/自动恢复' if strict_ip and ip_mode != 'dual' else '关'}) | "
         f"加密={'强制' if require_crypto else '默认'} | 强校验出口={'是' if require_egress else '否'}"
     )
     print(
@@ -1198,7 +1228,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_bt_pull.add_argument("--remote-base", default=None)
     p_bt_pull.add_argument("--bt-interface", default=None, help="指定 BT 出口网卡或 IP，如 wg0 / warp / tun0（防 Abuse）")
     p_bt_pull.add_argument("--bt-proxy", default=None, help="指定 BT 代理，如 http://127.0.0.1:7890")
-    p_bt_pull.add_argument("--disable-ipv6", action="store_true", help="禁用 BT IPv6（默认开启 IPv6）")
+    p_bt_pull.add_argument("--ip-mode", choices=["dual", "ipv4", "ipv6"], default=None, help="BT IP 协议栈模式: dual(双栈) / ipv4(仅IPv4，禁IPv6) / ipv6(仅IPv6，禁IPv4)")
+    p_bt_pull.add_argument("--no-strict-ip", action="store_true", help="关闭内核级 iptables/ip6tables 隔离（仅用 aria2 参数）")
+    p_bt_pull.add_argument("--disable-ipv6", action="store_true", help="等同于 --ip-mode ipv4")
     p_bt_pull.add_argument("--no-crypto", action="store_true", help="不强制 BT 协议加密")
     p_bt_pull.add_argument("--disable-dht", action="store_true", help="禁用 DHT（更严格防泄露，仅走 Tracker）")
     p_bt_pull.add_argument("--require-egress", action="store_true", help="未配置出口或出口网卡掉线时拒绝启动")
@@ -1221,6 +1253,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_bt_cfg = bt_sub.add_parser("config", help="查看或保存默认 BT 出口防 Abuse 与 TrackersList 配置")
     p_bt_cfg.add_argument("--interface", default=None, help="默认 BT 出口网卡/IP（如 wg0 / warp / tun0，设 '' 清空）")
     p_bt_cfg.add_argument("--proxy", default=None, help="默认 BT 代理 URL")
+    p_bt_cfg.add_argument("--ip-mode", choices=["dual", "ipv4", "ipv6"], default=None, help="默认 IP 模式: dual / ipv4(禁IPv6) / ipv6(禁IPv4)")
+    p_bt_cfg.add_argument("--strict-ip", type=_parse_bool, default=None, help="是否启用内核级隔离与自动恢复 (默认: true)")
     p_bt_cfg.add_argument("--disable-ipv6", type=_parse_bool, default=None)
     p_bt_cfg.add_argument("--require-crypto", type=_parse_bool, default=None)
     p_bt_cfg.add_argument("--disable-dht", type=_parse_bool, default=None)
@@ -1235,6 +1269,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_bt_tr.add_argument("--url", default=None)
     p_bt_tr.add_argument("--refresh", action="store_true", help="忽略本地缓存强制刷新")
     p_bt_tr.set_defaults(func=cmd_bt_trackers)
+
+    p_bt_res = bt_sub.add_parser("restore", help="手动恢复/清理残留的 HFSYNC_BT_GUARD 防火墙规则（如进程被 kill -9）")
+    p_bt_res.set_defaults(func=cmd_bt_restore)
 
     # ---- config (general) ----
     p_cfg = sub.add_parser("config", help="查看或保存全局 HF / aria2 配置")
@@ -1314,7 +1351,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif (
         len(raw_argv) >= 2
         and raw_argv[0] == "bt"
-        and raw_argv[1] not in {"pull", "config", "trackers", "-h", "--help"}
+        and raw_argv[1] not in {"pull", "config", "trackers", "restore", "-h", "--help"}
         and not raw_argv[1].startswith("-")
     ):
         raw_argv = ["bt", "pull"] + raw_argv[1:]

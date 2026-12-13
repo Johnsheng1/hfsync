@@ -27,6 +27,13 @@ try:
 except ImportError:  # pragma: no cover
     tqdm = None  # type: ignore
 
+from bt_egress_guard import (
+    BTEgressGuard,
+    VALID_IP_MODES,
+    filter_trackers_by_ip_mode,
+    resolve_interface_ip,
+    restore_bt_firewall,
+)
 from config import WebDAVTarget
 from trackers import fetch_trackers, format_aria2_trackers
 from transfer import TransferStats, format_bytes
@@ -162,7 +169,9 @@ class BTTransferConfig:
     # Anti-abuse egress settings
     bt_interface: Optional[str] = None  # e.g. wg0, warp, tun0, or egress IPv4/IPv6
     bt_proxy: Optional[str] = None  # e.g. http://127.0.0.1:7890 or socks5://...
-    bt_disable_ipv6: bool = False  # IPv6 enabled by default (set True to disable IPv6)
+    bt_ip_mode: str = "dual"  # dual | ipv4 (block IPv6) | ipv6 (block IPv4)
+    bt_strict_ip: bool = True  # Use scoped iptables/ip6tables guard with auto-restore
+    bt_disable_ipv6: bool = False  # Legacy alias for bt_ip_mode='ipv4'
     bt_require_crypto: bool = True  # Force BT protocol encryption
     bt_disable_dht: bool = False  # Optional strict anti-leak
     bt_require_egress: bool = False  # Hard guard: refuse BT if no egress configured
@@ -259,7 +268,15 @@ class BTSyncEngine:
     def request_stop(self) -> None:
         self._stop_event.set()
 
+    def _effective_ip_mode(self) -> str:
+        if self.config.bt_ip_mode in VALID_IP_MODES and self.config.bt_ip_mode != "dual":
+            return self.config.bt_ip_mode
+        if self.config.bt_disable_ipv6:
+            return "ipv4"
+        return "dual"
+
     def _validate_egress(self) -> None:
+        ip_mode = self._effective_ip_mode()
         has_egress = bool(self.config.bt_interface or self.config.bt_proxy)
         if self.config.bt_require_egress and not has_egress:
             raise RuntimeError(
@@ -274,16 +291,19 @@ class BTSyncEngine:
                     "为防止泄露真实 VPS IP 触发 Abuse，已中止下载。"
                 )
             logger.info(
-                "[anti-abuse] BT egress bound to interface/IP: %s (disable_ipv6=%s)",
+                "[anti-abuse] BT egress bound to interface/IP: %s (ip_mode=%s, strict_ip=%s)",
                 self.config.bt_interface,
-                self.config.bt_disable_ipv6,
+                ip_mode,
+                self.config.bt_strict_ip,
             )
         if self.config.bt_proxy:
             logger.info("[anti-abuse] BT proxy configured: %s", self.config.bt_proxy)
 
     def _load_trackers(self) -> str:
+        ip_mode = self._effective_ip_mode()
         if self.config.tracker_preset == "none" and not self.config.tracker_url:
-            return format_aria2_trackers(self.config.extra_trackers)
+            filtered = filter_trackers_by_ip_mode(self.config.extra_trackers, ip_mode)
+            return format_aria2_trackers(filtered)
         cache_dir = (
             Path(self.config.tracker_cache_dir)
             if self.config.tracker_cache_dir
@@ -296,10 +316,12 @@ class BTSyncEngine:
             cache_dir=cache_dir,
             proxy=self.config.bt_proxy if (self.config.bt_proxy and self.config.bt_proxy.startswith("http")) else None,
         )
+        trackers = filter_trackers_by_ip_mode(trackers, ip_mode)
         logger.info(
-            "[trackers] Loaded %d trackers (preset=%s)",
+            "[trackers] Loaded %d trackers (preset=%s, ip_mode=%s)",
             len(trackers),
             self.config.tracker_preset,
+            ip_mode,
         )
         return format_aria2_trackers(trackers)
 
@@ -337,10 +359,18 @@ class BTSyncEngine:
             "--console-log-level=warn",
             "--summary-interval=0",
         ]
+        ip_mode = self._effective_ip_mode()
         if self.config.bt_interface:
-            cmd.extend(["--interface", self.config.bt_interface])
-        if self.config.bt_disable_ipv6:
+            bind_val = self.config.bt_interface
+            if ip_mode in ("ipv4", "ipv6"):
+                resolved_ip = resolve_interface_ip(self.config.bt_interface, ip_mode)
+                if resolved_ip:
+                    bind_val = resolved_ip
+            cmd.extend(["--interface", bind_val])
+        if ip_mode == "ipv4":
             cmd.extend(["--disable-ipv6=true", "--enable-dht6=false"])
+        elif ip_mode == "ipv6":
+            cmd.extend(["--disable-ipv6=false", "--enable-dht6=true", "--enable-dht=false"])
         else:
             cmd.extend(["--disable-ipv6=false", "--enable-dht6=true"])
         if self.config.bt_require_crypto:
@@ -355,41 +385,48 @@ class BTSyncEngine:
             cmd.extend(["--bt-tracker", self._tracker_str])
         return cmd
 
-    def _run_aria2(self, cmd: List[str], label: str) -> None:
-        logger.debug("[%s] Running: %s", label, " ".join(cmd[:12]) + " ...")
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        try:
-            output_lines: List[str] = []
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                if self._stop_event.is_set():
+    def _run_aria2(self, cmd: List[str], label: str, work_dir: Optional[str] = None) -> None:
+        ip_mode = self._effective_ip_mode()
+        with BTEgressGuard(
+            ip_mode=ip_mode,
+            strict=self.config.bt_strict_ip,
+            work_dir=work_dir,
+        ) as guard:
+            effective_cmd = guard.wrap_command(cmd)
+            logger.debug("[%s] Running: %s", label, " ".join(effective_cmd[:12]) + " ...")
+            proc = subprocess.Popen(
+                effective_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            try:
+                output_lines: List[str] = []
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    if self._stop_event.is_set():
+                        proc.terminate()
+                        raise KeyboardInterrupt("BT transfer interrupted by user")
+                    stripped = line.strip()
+                    if stripped:
+                        output_lines.append(stripped)
+                        if self.config.verbose:
+                            logger.debug("[aria2c] %s", stripped)
+                rc = proc.wait()
+                if rc != 0:
+                    tail = " | ".join(output_lines[-5:])
+                    raise RuntimeError(f"aria2c failed (code {rc}) during {label}: {tail}")
+            except BaseException:
+                if proc.poll() is None:
                     proc.terminate()
-                    raise KeyboardInterrupt("BT transfer interrupted by user")
-                stripped = line.strip()
-                if stripped:
-                    output_lines.append(stripped)
-                    if self.config.verbose:
-                        logger.debug("[aria2c] %s", stripped)
-            rc = proc.wait()
-            if rc != 0:
-                tail = " | ".join(output_lines[-5:])
-                raise RuntimeError(f"aria2c failed (code {rc}) during {label}: {tail}")
-        except BaseException:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-            raise
-        finally:
-            if proc.stdout is not None:
-                proc.stdout.close()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                raise
+            finally:
+                if proc.stdout is not None:
+                    proc.stdout.close()
 
     def _resolve_torrent_file(self, meta_dir: str) -> str:
         """Return a local .torrent file path (fetching metadata if source is magnet)."""
@@ -403,7 +440,7 @@ class BTSyncEngine:
                 "--bt-save-metadata=true",
                 src,
             ]
-            self._run_aria2(cmd, "magnet-metadata")
+            self._run_aria2(cmd, "magnet-metadata", work_dir=meta_dir)
             torrents = sorted(Path(meta_dir).glob("*.torrent"))
             if not torrents:
                 raise RuntimeError(
@@ -616,7 +653,7 @@ class BTSyncEngine:
                         f"--select-file={indices}",
                         torrent_path,
                     ]
-                    self._run_aria2(cmd, f"bt-batch-{b_idx}")
+                    self._run_aria2(cmd, f"bt-batch-{b_idx}", work_dir=batch_dir)
 
                     for tf, target_paths in batch:
                         if self._stop_event.is_set():
@@ -677,6 +714,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--safety-margin-mb", type=int, default=1024)
     parser.add_argument("--bt-interface", default=None)
     parser.add_argument("--bt-proxy", default=None)
+    parser.add_argument("--ip-mode", choices=list(VALID_IP_MODES), default="dual")
+    parser.add_argument("--no-strict-ip", action="store_true")
     parser.add_argument("--disable-ipv6", action="store_true")
     parser.add_argument("--no-crypto", action="store_true")
     parser.add_argument("--disable-dht", action="store_true")
@@ -727,6 +766,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         safety_margin_mb=args.safety_margin_mb,
         bt_interface=args.bt_interface,
         bt_proxy=args.bt_proxy,
+        bt_ip_mode=args.ip_mode,
+        bt_strict_ip=not args.no_strict_ip,
         bt_disable_ipv6=args.disable_ipv6,
         bt_require_crypto=not args.no_crypto,
         bt_disable_dht=args.disable_dht,
@@ -746,8 +787,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     engine = BTSyncEngine(cfg)
 
     def _on_sig(signum, _frame):
-        logging.warning("Received signal %s, stopping BT sync...", signum)
+        logging.warning("Received signal %s, stopping BT sync and restoring firewall...", signum)
         engine.request_stop()
+        restore_bt_firewall()
 
     signal.signal(signal.SIGINT, _on_sig)
     if hasattr(signal, "SIGTERM"):

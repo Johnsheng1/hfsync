@@ -168,10 +168,16 @@ def run_wizard() -> int:
             "BT HTTP 代理（如 http://127.0.0.1:7890，不用则留空）",
             default=bt_cfg.get("proxy", ""),
         )
-        bt_cfg["disable_ipv6"] = not _ask_yes_no(
-            "是否开启 BT IPv6（走 IPv6 防 Abuse 请选 Y）？",
-            default=not bool(bt_cfg.get("disable_ipv6", False)),
-        )
+        ip_mode = _ask(
+            "BT IP 模式: dual(双栈) / ipv4(仅IPv4禁IPv6) / ipv6(仅IPv6禁IPv4)",
+            default=bt_cfg.get("ip_mode", "dual"),
+        ).lower()
+        bt_cfg["ip_mode"] = ip_mode if ip_mode in ("dual", "ipv4", "ipv6") else "dual"
+        if bt_cfg["ip_mode"] != "dual":
+            bt_cfg["strict_ip"] = _ask_yes_no(
+                "是否启用内核级防火墙隔离（仅对 aria2c 生效，退出/中断时自动恢复正常）？",
+                default=bool(bt_cfg.get("strict_ip", True)),
+            )
         bt_cfg["require_crypto"] = _ask_yes_no(
             "是否强制 BT 协议加密？",
             default=bool(bt_cfg.get("require_crypto", True)),

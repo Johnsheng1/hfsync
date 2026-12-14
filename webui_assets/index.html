@@ -10,16 +10,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/assets/liquid-glass.css" />
+  <link rel="stylesheet" href="/assets/liquid-glass.css?v=2" />
   <style>
     .shell {
       position: relative;
       z-index: 1;
+      width: 100%;
       max-width: 1180px;
       margin: 0 auto;
       padding: 22px 20px 72px;
       opacity: 0;
       transition: opacity 0.35s ease;
+      overflow-x: clip;
     }
 
     .topbar {
@@ -88,7 +90,7 @@
     .form-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
     }
-    .field { display: flex; flex-direction: column; gap: 7px; position: relative; }
+    .field { display: flex; flex-direction: column; gap: 7px; position: relative; min-width: 0; }
     .field.full { grid-column: 1 / -1; }
     .field > label { font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
 
@@ -138,23 +140,40 @@
       color: var(--foreground);
     }
 
-    /* Jobs & Live Logs */
-    .jobs-layout { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; align-items: start; }
-    .job-list { display: flex; flex-direction: column; gap: 12px; }
-    .job-card { padding: 16px 18px; border-radius: 22px; cursor: pointer; }
+    /* Jobs & Live Logs — strict min-width:0 so long torrent/file names NEVER overflow 100vw */
+    .jobs-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 18px; align-items: start; width: 100%; }
+    .jobs-layout > * { min-width: 0; max-width: 100%; }
+    .job-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; width: 100%; }
+    .job-card { padding: 16px 18px; border-radius: 22px; cursor: pointer; min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
     .job-card.selected {
       border-color: rgba(50, 145, 255, 0.62);
       background: var(--glass-bg-elevated);
     }
-    .job-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-    .job-name { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; word-break: break-all; }
-    .job-meta { font-size: 12px; color: var(--muted-foreground); display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+    .job-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; min-width: 0; }
+    .job-name {
+      font-size: 14px; font-weight: 600;
+      display: flex; align-items: center; gap: 8px;
+      min-width: 0; flex: 1 1 180px;
+      overflow-wrap: anywhere; word-break: break-word;
+    }
+    .job-name > span:last-child { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+    .job-meta {
+      font-size: 12px; color: var(--muted-foreground);
+      display: flex; flex-direction: column; gap: 4px;
+      margin-bottom: 9px; min-width: 0;
+    }
+    .job-meta > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
     .job-lastlog {
+      display: block; width: 100%; max-width: 100%;
       font-size: 11.5px; color: var(--muted-foreground);
       background: var(--input-bg); padding: 7px 10px; border-radius: 11px;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .job-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .job-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 
     .log-panel { padding: 20px; border-radius: 24px; position: sticky; top: 18px; }
     .log-box {
@@ -175,7 +194,7 @@
 
     @media (max-width: 900px) {
       .telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .jobs-layout, .form-grid { grid-template-columns: 1fr; }
+      .jobs-layout, .form-grid { grid-template-columns: minmax(0, 1fr); }
 
       /* Slide-up Liquid Glass Log Sheet on tablet/mobile */
       .log-sheet-backdrop.open {
@@ -233,11 +252,11 @@
 
       /* Compact 2x2 Dashboard Telemetry */
       .telemetry-grid { gap: 10px; margin-bottom: 14px; }
-      .stat-card { padding: 13px 14px; border-radius: 18px; }
-      .stat-label { font-size: 11px; margin-bottom: 5px; gap: 4px; }
-      .stat-value { font-size: 18px !important; }
+      .stat-card { padding: 13px 13px; border-radius: 18px; min-width: 0; overflow: hidden; }
+      .stat-label { font-size: 11px; margin-bottom: 6px; gap: 4px; white-space: nowrap; }
+      .stat-value { font-size: 17px !important; line-height: 1.25; overflow-wrap: anywhere; }
       .stat-sub { font-size: 11px; margin-top: 5px; line-height: 1.35; }
-      .lg-badge { padding: 2px 7px; font-size: 10.5px; }
+      .lg-badge { padding: 2px 7px; font-size: 10.5px; white-space: nowrap; }
 
       /* Floating iOS 26 Liquid Glass Bottom Tab Dock */
       .nav-row { margin-bottom: 0; }
@@ -254,7 +273,8 @@
         box-shadow: var(--glass-shadow-pop);
       }
       #mainTabs .lg-tab {
-        flex: 1;
+        flex: 1 1 0;
+        min-width: 0;
         flex-direction: column;
         gap: 3px;
         padding: 8px 4px;
@@ -414,7 +434,7 @@
     <!-- Live System Telemetry -->
     <section class="telemetry-grid">
       <div class="lg-surface stat-card">
-        <div class="stat-label"><span>VPS 磁盘余量</span><span class="mono" id="statDiskPct">--%</span></div>
+        <div class="stat-label"><span>VPS 磁盘</span><span class="mono" id="statDiskPct">--%</span></div>
         <div class="stat-value mono" id="statDiskFree">-- GB</div>
         <div class="liquid-bar"><div class="liquid-bar-fill" id="statDiskBar" style="width:0%"></div></div>
         <div class="stat-sub" id="statDiskPolicy">自动磁盘保护计算中...</div>
@@ -563,7 +583,7 @@
               <label>Referer / 限速 / 传输模式</label>
               <div style="display:flex;flex-direction:column;gap:9px;">
                 <input class="lg-input" id="httpReferer" placeholder="Referer (可选)" />
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;">
                   <input class="lg-input" id="httpSpeed" placeholder="限速如 50M" />
                   <select id="httpMode">
                     <option value="">模式: auto</option>
@@ -776,7 +796,7 @@
     </section>
   </div>
 
-  <script src="/assets/liquid-glass.js"></script>
+  <script src="/assets/liquid-glass.js?v=2"></script>
   <script>
     const LG = window.LiquidGlass;
     const escapeHtml = LG.escapeHtml;
@@ -843,7 +863,10 @@
       closeLogSheet();
       document.querySelectorAll(".glass-view").forEach(v => v.classList.remove("active"));
       document.getElementById(`view-${view}`).classList.add("active");
-      if (view === "transfer" && syncSrcTabs) syncSrcTabs();
+      requestAnimationFrame(() => {
+        if (syncMainTabs) syncMainTabs();
+        if (view === "transfer" && syncSrcTabs) syncSrcTabs();
+      });
       if (view === "jobs") fetchJobs();
     });
     syncSrcTabs = LG.initTabs("srcTabs", (btn) => {
@@ -932,9 +955,9 @@
       state.overview = d;
       const disk = d.disk;
       document.getElementById("statDiskFree").textContent = `${disk.free_gb.toFixed(2)} GB`;
-      document.getElementById("statDiskPct").textContent = `已用 ${disk.used_pct.toFixed(0)}% / ${disk.total_gb.toFixed(1)} GB`;
+      document.getElementById("statDiskPct").textContent = `${disk.used_pct.toFixed(0)}% / ${disk.total_gb.toFixed(0)}G`;
       document.getElementById("statDiskBar").style.width = `${Math.min(100, disk.used_pct)}%`;
-      document.getElementById("statDiskPolicy").textContent = `临时上限 ${disk.policy.max_disk_mb} MB · 保留 ${disk.policy.safety_margin_mb} MB`;
+      document.getElementById("statDiskPolicy").textContent = `上限 ${disk.policy.max_disk_mb}M · 留 ${disk.policy.safety_margin_mb}M`;
       document.getElementById("policyBanner").innerHTML =
         `<span>🛡️ <strong>自动磁盘保护</strong>：剩余 <strong>${disk.free_gb.toFixed(2)} GB</strong> → 临时上限 <span class="mono">${disk.policy.max_disk_mb} MB</span>，系统保留 <span class="mono">${disk.policy.safety_margin_mb} MB</span>（${escapeHtml(disk.policy.reason)}）</span>`;
 
@@ -943,9 +966,9 @@
       document.getElementById("navJobsCount").textContent = d.jobs.running || d.jobs.total;
 
       const engs = [];
-      if (d.engines.bitcometd) engs.push("BitComet ✓");
-      if (d.engines.aria2c) engs.push("aria2c ✓");
-      document.getElementById("statEngines").textContent = engs.join(" · ") || "仅流式模式";
+      if (d.engines.bitcometd) engs.push("BitComet");
+      if (d.engines.aria2c) engs.push("aria2c");
+      document.getElementById("statEngines").textContent = engs.join(" + ") || "流式模式";
       document.getElementById("statBtEngine").textContent = d.bt_engine || "bitcomet";
       document.getElementById("statRam").textContent = d.ram ? `内存可用 ${d.ram.avail_mb} MB / ${d.ram.total_mb} MB` : "系统状态正常";
 

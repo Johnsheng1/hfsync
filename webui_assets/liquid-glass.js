@@ -163,9 +163,8 @@
     if (!container || !thumb) return;
     const active = container.querySelector(".lg-tab.active");
     if (!active) return;
-    const cRect = container.getBoundingClientRect();
-    const aRect = active.getBoundingClientRect();
-    if (aRect.width === 0) return;
+    const w = active.offsetWidth;
+    if (w === 0) return;
     if (animateMorph) {
       container.setAttribute("data-glass-moving", "true");
       clearTimeout(Number(container.dataset.morphTimer || 0));
@@ -173,8 +172,8 @@
         container.removeAttribute("data-glass-moving");
       }, 280));
     }
-    thumb.style.width = `${aRect.width}px`;
-    thumb.style.transform = `translateX(${aRect.left - cRect.left - 5}px)`;
+    thumb.style.width = `${w}px`;
+    thumb.style.transform = `translateX(${active.offsetLeft - 5}px)`;
   }
 
   function initTabs(containerId, onChange) {
@@ -196,8 +195,16 @@
       });
     });
     requestAnimationFrame(() => moveTabThumb(container, thumb, false));
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => moveTabThumb(container, thumb, false));
+      ro.observe(container);
+      container.querySelectorAll(".lg-tab").forEach((b) => ro.observe(b));
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => moveTabThumb(container, thumb, false));
+    }
     window.addEventListener("resize", () => moveTabThumb(container, thumb, false));
-    window.addEventListener("orientationchange", () => setTimeout(() => moveTabThumb(container, thumb, false), 120));
+    window.addEventListener("orientationchange", () => setTimeout(() => moveTabThumb(container, thumb, false), 150));
     return () => requestAnimationFrame(() => moveTabThumb(container, thumb, false));
   }
 

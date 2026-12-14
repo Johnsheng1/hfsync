@@ -307,6 +307,7 @@ class BitCometProxyManager:
         self._username = "admin"
         self._password = ""
         self._app_version = ""
+        self._synced_trackers = 0
         self._proc: Optional[subprocess.Popen] = None
         self._expires_at: float = 0.0  # 0 = manual stop only
         self._timer: Optional[threading.Timer] = None
@@ -367,6 +368,7 @@ class BitCometProxyManager:
                 "username": self._username if self._active else "",
                 "password": self._password if self._active else "",
                 "app_version": self._app_version,
+                "synced_trackers": self._synced_trackers if self._active else 0,
                 "pid": self._proc.pid if (self._active and self._proc is not None) else None,
                 "expires_at": self._expires_at if self._active else 0,
                 "remaining_seconds": rem,
@@ -433,12 +435,34 @@ class BitCometProxyManager:
                     proc.terminate()
                 raise RuntimeError(f"启动或连接 BitComet WebUI 失败: {exc}") from exc
 
+            # Automatically sync trackerslist.com into BitComet's native tracker config
+            synced_count = 0
+            preset = str(bt.get("tracker_preset") or "best")
+            custom_tr_url = str(bt.get("tracker_url") or "")
+            if preset != "none" or custom_tr_url:
+                try:
+                    tr_list = fetch_trackers(
+                        preset=preset if preset != "none" else "best",
+                        custom_url=custom_tr_url or None,
+                        cache_dir=hfsync.CACHE_DIR,
+                    )
+                    sub_url = custom_tr_url or f"https://cf.trackerslist.com/{preset}.txt"
+                    synced_count = client.sync_tracker_list(tr_list, update_url=sub_url)
+                    logger.info(
+                        "[bc-proxy] Auto-synced %d trackers into BitComet (%s).",
+                        synced_count,
+                        sub_url,
+                    )
+                except Exception as exc:
+                    logger.warning("[bc-proxy] Auto-sync trackerslist warning: %s", exc)
+
             self._active = True
             self._mode = mode
             self._target_url = target_url
             self._username = u
             self._password = p
             self._app_version = app_ver
+            self._synced_trackers = synced_count
             self._proc = proc
             self._schedule_expiry_locked(max(0, int(ttl_minutes)) * 60)
             logger.info(
@@ -458,6 +482,7 @@ class BitCometProxyManager:
             "username": self._username,
             "password": self._password,
             "app_version": self._app_version,
+            "synced_trackers": self._synced_trackers,
             "pid": self._proc.pid if self._proc is not None else None,
             "expires_at": self._expires_at,
             "remaining_seconds": rem,
@@ -479,6 +504,18 @@ class BitCometProxyManager:
             if self._active or self._proc is not None:
                 logger.info("[bc-proxy] Stopping temporary BitComet reverse proxy.")
             self._stop_locked()
+
+    def sync_trackers_now(self, trackers: List[str], update_url: str) -> int:
+        with self._lock:
+            self._check_alive_locked()
+            if not self._active:
+                return 0
+            target_url, u, p = self._target_url, self._username, self._password
+        client = BitCometClient(base_url=target_url, username=u, password=p, timeout=10)
+        count = client.sync_tracker_list(trackers, update_url=update_url)
+        with self._lock:
+            self._synced_trackers = count
+        return count
 
     def get_upstream(self) -> Optional[str]:
         with self._lock:
@@ -651,6 +688,28 @@ def make_handler(auth_disabled: bool = False):
                     self._send_json({"error": "bitcomet.html missing"}, status=500)
                     return
                 self._send_html(bc_file.read_bytes())
+                return
+
+            if path.startswith("/assets/"):
+                fname = os.path.basename(path[len("/assets/") :])
+                asset_path = ASSETS_DIR / fname
+                if not fname or not asset_path.is_file():
+                    self._send_json({"error": "Asset not found"}, status=404)
+                    return
+                ctype = (
+                    "text/css; charset=utf-8"
+                    if fname.endswith(".css")
+                    else "application/javascript; charset=utf-8"
+                    if fname.endswith(".js")
+                    else "application/octet-stream"
+                )
+                raw = asset_path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(raw)
                 return
 
             if path == "/webui" or path.startswith("/webui/"):
@@ -916,15 +975,41 @@ def make_handler(auth_disabled: bool = False):
                 # ---- BT Utilities ----
                 if path == "/api/bt/trackers/refresh":
                     cfg = hfsync.load_config()
-                    preset = body.get("preset") or (cfg.get("bt") or {}).get("tracker_preset", "best")
+                    bt = cfg.get("bt") or {}
+                    preset = body.get("preset") or bt.get("tracker_preset", "best")
+                    custom_url = str(bt.get("tracker_url") or "")
                     if preset == "none":
                         preset = "best"
                     tr = fetch_trackers(
                         preset=preset,
+                        custom_url=custom_url or None,
                         cache_dir=hfsync.CACHE_DIR,
                         force_refresh=True,
                     )
-                    self._send_json({"ok": True, "preset": preset, "count": len(tr), "sample": tr[:10]})
+                    sub_url = custom_url or f"https://cf.trackerslist.com/{preset}.txt"
+                    bc_synced = 0
+                    try:
+                        bc_synced = _BC_PROXY.sync_trackers_now(tr, sub_url)
+                        if bc_synced == 0 and bt.get("bitcomet_url"):
+                            ext_c = BitCometClient(
+                                base_url=str(bt["bitcomet_url"]),
+                                username=str(bt.get("bitcomet_user") or "admin"),
+                                password=str(bt.get("bitcomet_pass") or ""),
+                                device_token=bt.get("bitcomet_token") or None,
+                                timeout=10,
+                            )
+                            bc_synced = ext_c.sync_tracker_list(tr, update_url=sub_url)
+                    except Exception as exc:
+                        logger.warning("Push refreshed trackers to BitComet warning: %s", exc)
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "preset": preset,
+                            "count": len(tr),
+                            "bitcomet_synced": bc_synced,
+                            "sample": tr[:10],
+                        }
+                    )
                     return
 
                 if path == "/api/bt/restore":

@@ -356,3 +356,39 @@ class BitCometClient:
 
     def set_bt_task_config(self, bt_task_config: Dict[str, Any]) -> Dict[str, Any]:
         return self.api("/api/config/bt_task/set", {"bt_task_config": bt_task_config})
+
+    def get_bt_tracker_config(self) -> Dict[str, Any]:
+        return self.api("/api/config/bt_tracker/get", {})
+
+    def set_bt_tracker_config(self, bt_tracker_config: Dict[str, Any]) -> Dict[str, Any]:
+        return self.api(
+            "/api/config/bt_tracker/set", {"bt_tracker_config": bt_tracker_config}
+        )
+
+    def update_bt_tracker_list(self) -> Dict[str, Any]:
+        return self.api("/api/config/bt_tracker/update", {})
+
+    def sync_tracker_list(
+        self,
+        trackers: Iterable[str],
+        update_url: str = "",
+        update_mode: str = "replace",
+    ) -> int:
+        """Enable BitComet's native auto-add tracker list and populate trackers."""
+        cleaned = [t.strip() for t in trackers if t and t.strip()]
+        if not cleaned and not update_url:
+            return 0
+        payload = {
+            "enable_add_tracker_list": True,
+            "enable_auto_update": bool(update_url),
+            "update_url_list": update_url,
+            "update_mode": update_mode,
+            "manual_list": "\n".join(cleaned),
+        }
+        self.set_bt_tracker_config(payload)
+        if update_url:
+            try:
+                self.update_bt_tracker_list()
+            except Exception as exc:
+                logger.debug("BitComet remote tracker update trigger warning: %s", exc)
+        return len(cleaned)

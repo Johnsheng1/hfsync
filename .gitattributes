@@ -2,4 +2,6 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
 *.deb binary

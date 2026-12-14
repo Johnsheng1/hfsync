@@ -690,6 +690,22 @@ class BTSyncEngine:
                 app_ver = (about.get("about_info") or {}).get("app_version", "unknown")
                 logger.info("[bitcomet] Connected to BitComet %s", app_ver)
 
+                # Sync trackerslist.com directly into BitComet's native bt_tracker_config
+                if self._tracker_list or self.config.tracker_url:
+                    sub_url = self.config.tracker_url or (
+                        f"https://cf.trackerslist.com/{self.config.tracker_preset}.txt"
+                        if self.config.tracker_preset != "none"
+                        else ""
+                    )
+                    try:
+                        synced = client.sync_tracker_list(self._tracker_list, update_url=sub_url)
+                        logger.info(
+                            "[bitcomet] Synced %d trackers into BitComet global auto-tracker config.",
+                            synced,
+                        )
+                    except Exception as exc:
+                        logger.warning("[bitcomet] Could not sync global bt_tracker_config: %s", exc)
+
                 # Snapshot existing task IDs before adding
                 before_ids = {str(t.get("task_id")) for t in client.task_list("BT")}
 

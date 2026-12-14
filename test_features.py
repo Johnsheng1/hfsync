@@ -549,7 +549,12 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
                 assert self.headers.get("Authorization") == "Bearer dev_tok_999"
 
                 if path == "/api/config/about/get":
-                    _reply({"error_code": "OK", "about_info": {"app_version": "2.9.0"}})
+                    _reply({"error_code": "OK", "about_info": {"app_version": "2.23.1"}})
+                elif path == "/api/config/bt_tracker/set":
+                    bc_state["bt_tracker_cfg"] = body.get("bt_tracker_config")
+                    _reply({"error_code": "ok"})
+                elif path == "/api/config/bt_tracker/update":
+                    _reply({"error_code": "ok"})
                 elif path == "/api/task/bt/add":
                     bc_state["injected_url"] = body.get("torrent_url", "")
                     save_folder = body["save_folder"]
@@ -616,6 +621,8 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
                 stats = bt_transfer.BTSyncEngine(cfg).run()
                 self.assertTrue(bc_state["logged_in"])
                 self.assertIn("tracker.opentrackr.org", bc_state["injected_url"])
+                self.assertTrue(bc_state["bt_tracker_cfg"]["enable_add_tracker_list"])
+                self.assertIn("tracker.opentrackr.org", bc_state["bt_tracker_cfg"]["manual_list"])
                 self.assertEqual(stats.transferred_files, 2)
                 self.assertEqual(stats.failed_files, [])
                 for dav in ("dav1", "dav2"):
@@ -648,11 +655,13 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
                     base = f"http://127.0.0.1:{port}"
                     s = requests.Session()
 
-                    # HTML page renders cleanly
+                    # HTML page & shared Liquid Glass assets render cleanly
                     r_html = s.get(f"{base}/")
                     self.assertEqual(r_html.status_code, 200)
                     self.assertIn("hfsync", r_html.text)
-                    self.assertIn("ambient-orb", r_html.text)
+                    self.assertIn("/assets/liquid-glass.css", r_html.text)
+                    self.assertEqual(s.get(f"{base}/assets/liquid-glass.css").status_code, 200)
+                    self.assertEqual(s.get(f"{base}/assets/liquid-glass.js").status_code, 200)
 
                     # Unauthenticated API returns 401
                     self.assertEqual(s.get(f"{base}/api/overview").status_code, 401)

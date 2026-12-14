@@ -7,368 +7,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/liquid-glass.css" />
   <style>
-    :root {
-      --bg: #07090e;
-      --text: rgba(255, 255, 255, 0.94);
-      --text-soft: rgba(255, 255, 255, 0.64);
-      --text-muted: rgba(255, 255, 255, 0.42);
-      --glass-fill: rgba(255, 255, 255, 0.068);
-      --glass-fill-hover: rgba(255, 255, 255, 0.11);
-      --glass-fill-strong: rgba(255, 255, 255, 0.13);
-      --glass-pill: rgba(255, 255, 255, 0.18);
-      --glass-border-hi: rgba(255, 255, 255, 0.34);
-      --glass-border-lo: rgba(255, 255, 255, 0.08);
-      --glass-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-      --glass-shadow-sm: 0 10px 28px -8px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.26);
-      --accent: #68b5ff;
-      --accent-2: #a78bfa;
-      --accent-3: #34d399;
-      --danger: #fb7185;
-      --warn: #fbbf24;
-      --radius-xl: 28px;
-      --radius-lg: 20px;
-      --radius-md: 14px;
-      --radius-pill: 999px;
-      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-      --ease-swap: cubic-bezier(0.2, 0.8, 0.2, 1);
-      --orb1: rgba(56, 139, 253, 0.52);
-      --orb2: rgba(168, 85, 247, 0.44);
-      --orb3: rgba(16, 185, 129, 0.34);
-      --orb4: rgba(244, 114, 182, 0.26);
-    }
-
-    html[data-theme="tahoe"] {
-      --bg: #051120;
-      --orb1: rgba(14, 165, 233, 0.58);
-      --orb2: rgba(59, 130, 246, 0.48);
-      --orb3: rgba(45, 212, 191, 0.38);
-      --orb4: rgba(99, 102, 241, 0.32);
-      --accent: #38bdf8;
-    }
-
-    html[data-theme="rose"] {
-      --bg: #120710;
-      --orb1: rgba(244, 63, 94, 0.46);
-      --orb2: rgba(192, 132, 252, 0.44);
-      --orb3: rgba(251, 146, 60, 0.32);
-      --orb4: rgba(96, 165, 250, 0.28);
-      --accent: #f472b6;
-    }
-
-    html[data-theme="prism"] {
-      --bg: #dce8f8;
-      --text: rgba(14, 19, 30, 0.92);
-      --text-soft: rgba(14, 19, 30, 0.64);
-      --text-muted: rgba(14, 19, 30, 0.45);
-      --glass-fill: rgba(255, 255, 255, 0.42);
-      --glass-fill-hover: rgba(255, 255, 255, 0.58);
-      --glass-fill-strong: rgba(255, 255, 255, 0.66);
-      --glass-pill: rgba(255, 255, 255, 0.82);
-      --glass-border-hi: rgba(255, 255, 255, 0.92);
-      --glass-border-lo: rgba(15, 23, 42, 0.08);
-      --glass-shadow: 0 20px 50px -16px rgba(15, 36, 74, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.4);
-      --glass-shadow-sm: 0 8px 24px -8px rgba(15, 36, 74, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-      --accent: #2563eb;
-      --accent-2: #7c3aed;
-      --accent-3: #059669;
-      --danger: #e11d48;
-      --orb1: rgba(96, 165, 250, 0.65);
-      --orb2: rgba(196, 181, 253, 0.62);
-      --orb3: rgba(110, 231, 183, 0.52);
-      --orb4: rgba(253, 186, 116, 0.48);
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; }
-
-    body {
-      font-family: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      overflow-x: hidden;
-      -webkit-font-smoothing: antialiased;
-      transition: background 0.6s var(--ease-spring), color 0.35s ease;
-    }
-
-    code, pre, .mono {
-      font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    }
-
-    /* Living Ambient Canvas behind the Liquid Glass */
-    .ambient-stage {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      overflow: hidden;
-      pointer-events: none;
-    }
-    .ambient-orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(88px);
-      will-change: transform;
-      opacity: 0.95;
-    }
-    .orb-1 {
-      width: 58vmax; height: 58vmax; top: -18vmax; left: -12vmax;
-      background: radial-gradient(circle, var(--orb1) 0%, transparent 68%);
-      animation: float1 22s ease-in-out infinite alternate;
-    }
-    .orb-2 {
-      width: 52vmax; height: 52vmax; top: 8vmax; right: -14vmax;
-      background: radial-gradient(circle, var(--orb2) 0%, transparent 68%);
-      animation: float2 26s ease-in-out infinite alternate;
-    }
-    .orb-3 {
-      width: 48vmax; height: 48vmax; bottom: -18vmax; left: 22vmax;
-      background: radial-gradient(circle, var(--orb3) 0%, transparent 68%);
-      animation: float3 24s ease-in-out infinite alternate;
-    }
-    .orb-4 {
-      width: 34vmax; height: 34vmax; bottom: 18vmax; right: 20vmax;
-      background: radial-gradient(circle, var(--orb4) 0%, transparent 68%);
-      animation: float2 19s ease-in-out infinite alternate-reverse;
-    }
-    /* Crisp subtle architectural grid so refraction & blur are unmistakably tangible */
-    .ambient-grid {
-      position: absolute;
-      inset: 0;
-      background-image:
-        linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
-      background-size: 64px 64px;
-      mask-image: radial-gradient(ellipse at 50% 30%, black 20%, transparent 80%);
-    }
-    html[data-theme="prism"] .ambient-grid {
-      background-image:
-        linear-gradient(to right, rgba(15,23,42,0.045) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(15,23,42,0.045) 1px, transparent 1px);
-    }
-
-    @keyframes float1 {
-      from { transform: translate(0, 0) scale(1); }
-      to   { transform: translate(7vmax, 5vmax) scale(1.12); }
-    }
-    @keyframes float2 {
-      from { transform: translate(0, 0) scale(1.06); }
-      to   { transform: translate(-6vmax, 6vmax) scale(0.95); }
-    }
-    @keyframes float3 {
-      from { transform: translate(0, 0) scale(0.96); }
-      to   { transform: translate(5vmax, -6vmax) scale(1.1); }
-    }
-
-    /* Core Liquid Glass Surface */
-    .glass {
-      position: relative;
-      isolation: isolate;
-      background: var(--glass-fill);
-      backdrop-filter: blur(26px) saturate(190%) brightness(1.05);
-      -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.05);
-      border-radius: var(--radius-xl);
-      box-shadow: var(--glass-shadow);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      overflow: hidden;
-      transition: transform 0.28s var(--ease-spring), box-shadow 0.28s ease, background 0.25s ease;
-    }
-    /* Specular rim light + interactive pointer caustic sheen */
-    .glass::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      padding: 1px;
-      background: linear-gradient(
-        135deg,
-        var(--glass-border-hi) 0%,
-        var(--glass-border-lo) 38%,
-        rgba(255,255,255,0.04) 64%,
-        rgba(255,255,255,0.26) 100%
-      );
-      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-      -webkit-mask-composite: xor;
-      mask-composite: exclude;
-      pointer-events: none;
-      z-index: 2;
-    }
-    .glass::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      background: radial-gradient(
-        420px circle at var(--mx, 50%) var(--my, 0%),
-        rgba(255, 255, 255, 0.16),
-        transparent 58%
-      );
-      opacity: var(--glare, 0);
-      transition: opacity 0.35s ease;
-      pointer-events: none;
-      z-index: 1;
-    }
-    .glass:hover::after { --glare: 1; }
-    .glass > * { position: relative; z-index: 3; }
-
-    /* Optical Liquid Glass Pill & Button */
-    .glass-pill {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 9px 16px;
-      border-radius: var(--radius-pill);
-      background: var(--glass-fill-strong);
-      backdrop-filter: blur(22px) saturate(200%);
-      -webkit-backdrop-filter: blur(22px) saturate(200%);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      box-shadow: var(--glass-shadow-sm);
-      color: var(--text);
-      font-size: 13.5px;
-      font-weight: 500;
-      cursor: pointer;
-      user-select: none;
-      transition: transform 0.22s var(--ease-spring), background 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .glass-pill:hover {
-      background: var(--glass-pill);
-      border-color: rgba(255, 255, 255, 0.38);
-      transform: translateY(-1px);
-    }
-    .glass-pill:active { transform: scale(0.965); }
-
-    .glass-btn {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 11px 22px;
-      border-radius: var(--radius-pill);
-      border: 1px solid rgba(255, 255, 255, 0.24);
-      background: var(--glass-fill-strong);
-      backdrop-filter: blur(18px) saturate(190%);
-      -webkit-backdrop-filter: blur(18px) saturate(190%);
-      box-shadow: var(--glass-shadow-sm);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: transform 0.22s var(--ease-spring), background 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-    }
-    .glass-btn:hover {
-      background: var(--glass-pill);
-      border-color: rgba(255, 255, 255, 0.44);
-      transform: translateY(-1px);
-    }
-    .glass-btn:active { transform: scale(0.97); }
-    .glass-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-
-    .glass-btn.primary {
-      background: linear-gradient(135deg, rgba(86, 168, 255, 0.55), rgba(139, 92, 246, 0.52));
-      border-color: rgba(180, 220, 255, 0.55);
-      color: #fff;
-      box-shadow: 0 14px 34px -10px rgba(72, 136, 255, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.52);
-    }
-    .glass-btn.primary:hover {
-      background: linear-gradient(135deg, rgba(102, 180, 255, 0.72), rgba(154, 110, 255, 0.68));
-      box-shadow: 0 18px 40px -10px rgba(72, 136, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.65);
-    }
-    .glass-btn.danger {
-      background: rgba(244, 63, 94, 0.22);
-      border-color: rgba(251, 113, 133, 0.44);
-      color: #ffe4e6;
-    }
-    html[data-theme="prism"] .glass-btn.danger { color: #9f1239; }
-    .glass-btn.danger:hover { background: rgba(244, 63, 94, 0.36); }
-    .glass-btn.sm { padding: 7px 14px; font-size: 12.5px; }
-
-    /* Sliding Liquid Glass Segmented Control (like liquidglass.onemorethink.dev) */
-    .glass-tabs {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      padding: 5px;
-      border-radius: var(--radius-pill);
-      background: rgba(0, 0, 0, 0.22);
-      backdrop-filter: blur(24px) saturate(180%);
-      -webkit-backdrop-filter: blur(24px) saturate(180%);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32), 0 8px 24px -8px rgba(0, 0, 0, 0.35);
-    }
-    html[data-theme="prism"] .glass-tabs {
-      background: rgba(255, 255, 255, 0.35);
-      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08), 0 8px 20px -8px rgba(15, 36, 74, 0.12);
-    }
-    .glass-tabs-thumb {
-      position: absolute;
-      top: 5px;
-      left: 5px;
-      height: calc(100% - 10px);
-      border-radius: var(--radius-pill);
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.36);
-      box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-      transition: transform 0.38s var(--ease-spring), width 0.38s var(--ease-spring);
-      pointer-events: none;
-      z-index: 1;
-    }
-    html[data-theme="prism"] .glass-tabs-thumb {
-      background: rgba(255, 255, 255, 0.88);
-      box-shadow: 0 6px 16px -4px rgba(15, 36, 74, 0.16), inset 0 1px 0 #fff;
-    }
-    .glass-tab {
-      position: relative;
-      z-index: 2;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 8px 18px;
-      border: 0;
-      background: transparent;
-      color: var(--text-soft);
-      font-family: inherit;
-      font-size: 13.5px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: color 0.25s ease;
-    }
-    .glass-tab.active { color: var(--text); }
-    .tab-badge {
-      padding: 1px 7px;
-      border-radius: 99px;
-      font-size: 11px;
-      font-weight: 600;
-      background: rgba(104, 181, 255, 0.26);
-      color: var(--accent);
-    }
-
-    /* GlassSwap transition animations */
-    @keyframes glass-in {
-      from { opacity: 0; filter: blur(6px); transform: translateY(8px); }
-      to   { opacity: 1; filter: blur(0); transform: translateY(0); }
-    }
-    .glass-view { display: none; }
-    .glass-view.active {
-      display: block;
-      animation: glass-in 0.38s var(--ease-swap) both;
-    }
-    @keyframes spin { to { transform: rotate(1turn); } }
-    .spin { animation: spin 0.85s linear infinite; display: inline-block; }
-
-    /* App Layout */
     .shell {
       position: relative;
       z-index: 1;
       max-width: 1180px;
       margin: 0 auto;
-      padding: 22px 20px 64px;
+      padding: 22px 20px 72px;
+      opacity: 0;
+      transition: opacity 0.35s ease;
     }
 
-    /* Top Floating Header */
     .topbar {
       display: flex;
       flex-wrap: wrap;
@@ -377,28 +27,17 @@
       gap: 14px;
       margin-bottom: 24px;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+    .brand { display: flex; align-items: center; gap: 13px; }
     .brand-icon {
-      width: 42px; height: 42px;
-      border-radius: 14px;
+      width: 44px; height: 44px; border-radius: 15px;
       display: grid; place-items: center;
-      background: linear-gradient(135deg, rgba(104,181,255,0.45), rgba(167,139,250,0.42));
-      border: 1px solid rgba(255,255,255,0.4);
-      box-shadow: 0 12px 28px -8px rgba(88, 146, 255, 0.5), inset 0 1px 0 rgba(255,255,255,0.65);
+      background: linear-gradient(135deg, rgba(50,145,255,0.58), rgba(139,92,246,0.52));
+      border: 1px solid rgba(255,255,255,0.44);
+      box-shadow: 0 12px 28px -8px rgba(50, 145, 255, 0.52), inset 0 1px 0 rgba(255,255,255,0.68);
     }
-    .brand h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
-    .brand p { font-size: 12px; color: var(--text-soft); margin-top: 1px; }
-
-    .top-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
+    .brand h1 { font-size: 19px; font-weight: 650; letter-spacing: -0.02em; }
+    .brand p  { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; }
+    .top-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 
     /* Telemetry Strip */
     .telemetry-grid {
@@ -407,401 +46,136 @@
       gap: 14px;
       margin-bottom: 22px;
     }
-    .stat-card {
-      padding: 18px 20px;
-      border-radius: var(--radius-lg);
-    }
+    .stat-card { padding: 18px 20px; border-radius: 22px; }
     .stat-label {
-      font-size: 12px;
-      color: var(--text-soft);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+      font-size: 12px; color: var(--muted-foreground);
+      display: flex; align-items: center; justify-content: space-between;
       margin-bottom: 8px;
     }
-    .stat-value {
-      font-size: 22px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-    }
-    .stat-sub {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 6px;
-    }
+    .stat-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+    .stat-sub { font-size: 12px; color: var(--muted-foreground); margin-top: 6px; }
     .liquid-bar {
-      height: 7px;
-      border-radius: 99px;
-      background: rgba(255, 255, 255, 0.1);
-      overflow: hidden;
-      margin-top: 10px;
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+      height: 7px; border-radius: 99px; background: var(--track-bg);
+      overflow: hidden; margin-top: 10px;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
     }
-    html[data-theme="prism"] .liquid-bar { background: rgba(15, 23, 42, 0.09); }
     .liquid-bar-fill {
-      height: 100%;
-      border-radius: 99px;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent-3));
-      box-shadow: 0 0 16px rgba(104, 181, 255, 0.55);
-      transition: width 0.55s var(--ease-spring);
+      height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, var(--brand), #8b5cf6, var(--success));
+      box-shadow: 0 0 16px rgba(50, 145, 255, 0.52);
+      transition: width 0.55s var(--lg-ease-spring);
     }
 
-    /* Navigation Bar */
     .nav-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 20px;
     }
 
-    /* Panels & Form Controls */
-    .panel {
-      padding: 26px;
-    }
+    .glass-view { display: none; }
+    .glass-view.active { display: block; animation: glass-in 0.36s var(--lg-ease-swap) both; }
+
+    .panel { padding: 26px; }
     .panel-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 22px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 22px;
     }
-    .panel-title {
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-    .panel-desc {
-      font-size: 13px;
-      color: var(--text-soft);
-      margin-top: 3px;
-    }
+    .panel-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+    .panel-desc { font-size: 13px; color: var(--muted-foreground); margin-top: 3px; }
 
     .form-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
     }
-    .field { display: flex; flex-direction: column; gap: 7px; }
+    .field { display: flex; flex-direction: column; gap: 7px; position: relative; }
     .field.full { grid-column: 1 / -1; }
-    .field label {
-      font-size: 12.5px;
-      font-weight: 500;
-      color: var(--text-soft);
-    }
+    .field > label { font-size: 12.5px; font-weight: 500; color: var(--muted-foreground); }
 
-    .glass-input, .glass-select, .glass-textarea {
-      width: 100%;
-      padding: 11px 15px;
-      border-radius: var(--radius-md);
-      background: rgba(0, 0, 0, 0.24);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 13.5px;
-      outline: none;
-      transition: border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+    .policy-banner {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px;
+      padding: 12px 16px; border-radius: 16px;
+      background: rgba(52, 211, 153, 0.1);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      font-size: 12.5px; margin-bottom: 18px;
     }
-    html[data-theme="prism"] .glass-input,
-    html[data-theme="prism"] .glass-select,
-    html[data-theme="prism"] .glass-textarea {
-      background: rgba(255, 255, 255, 0.65);
-      border-color: rgba(15, 23, 42, 0.14);
-      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
-    }
-    .glass-input:focus, .glass-select:focus, .glass-textarea:focus {
-      border-color: var(--accent);
-      background: rgba(0, 0, 0, 0.34);
-      box-shadow: 0 0 0 3px rgba(104, 181, 255, 0.2), inset 0 1px 2px rgba(0, 0, 0, 0.2);
-    }
-    html[data-theme="prism"] .glass-input:focus,
-    html[data-theme="prism"] .glass-select:focus,
-    html[data-theme="prism"] .glass-textarea:focus {
-      background: rgba(255, 255, 255, 0.92);
-    }
-    .glass-select option { background: #0f172a; color: #f8fafc; }
-    .glass-textarea { min-height: 92px; resize: vertical; }
 
     /* Multi-WebDAV Selectable Chips */
-    .dav-picker {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 9px;
-    }
+    .dav-picker { display: flex; flex-wrap: wrap; gap: 9px; }
     .dav-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
-      border-radius: var(--radius-pill);
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      color: var(--text-soft);
-      font-size: 13px;
-      font-weight: 500;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 14px; border-radius: 999px;
+      background: var(--glass-bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--muted-foreground);
+      font-family: inherit; font-size: 13px; font-weight: 500;
       cursor: pointer;
-      transition: all 0.22s var(--ease-spring);
+      transition: all 0.24s var(--lg-ease-spring);
     }
-    .dav-chip:hover { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+    .dav-chip:hover { background: var(--glass-bg-hover); color: var(--foreground); transform: translateY(-1px); }
+    .dav-chip:active { transform: scale(0.96); }
     .dav-chip.selected {
-      background: linear-gradient(135deg, rgba(104, 181, 255, 0.34), rgba(167, 139, 250, 0.3));
-      border-color: rgba(160, 210, 255, 0.62);
-      color: #fff;
-      box-shadow: 0 6px 18px -6px rgba(104, 181, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      background: linear-gradient(135deg, rgba(50, 145, 255, 0.34), rgba(139, 92, 246, 0.3));
+      border-color: rgba(140, 200, 255, 0.65);
+      color: var(--foreground);
+      box-shadow: 0 6px 18px -6px rgba(50, 145, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.45);
     }
-    html[data-theme="prism"] .dav-chip.selected { color: #0f172a; }
-    .dav-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: rgba(255, 255, 255, 0.28);
-      transition: background 0.2s ease, box-shadow 0.2s ease;
-    }
-    .dav-chip.selected .dav-dot {
-      background: #34d399;
-      box-shadow: 0 0 10px #34d399;
-    }
+    .dav-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); transition: all 0.2s ease; }
+    .dav-chip.selected .dav-dot { background: var(--success); box-shadow: 0 0 10px var(--success); }
 
-    /* Dropzone for .torrent upload */
     .dropzone {
-      border: 1.5px dashed rgba(255, 255, 255, 0.26);
-      border-radius: var(--radius-md);
-      padding: 18px;
-      text-align: center;
-      color: var(--text-soft);
-      font-size: 13px;
-      cursor: pointer;
-      background: rgba(255, 255, 255, 0.03);
+      border: 1.5px dashed var(--border-strong);
+      border-radius: 16px; padding: 18px;
+      text-align: center; color: var(--muted-foreground);
+      font-size: 13px; cursor: pointer;
+      background: rgba(255, 255, 255, 0.025);
       transition: all 0.22s ease;
     }
     .dropzone:hover, .dropzone.drag {
-      border-color: var(--accent);
-      background: rgba(104, 181, 255, 0.1);
-      color: var(--text);
+      border-color: var(--brand);
+      background: var(--brand-soft);
+      color: var(--foreground);
     }
 
-    /* Jobs List & Live Terminal */
-    .jobs-layout {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 18px;
-      align-items: start;
-    }
+    /* Jobs & Live Logs */
+    .jobs-layout { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; align-items: start; }
     .job-list { display: flex; flex-direction: column; gap: 12px; }
-    .job-card {
-      padding: 16px 18px;
-      border-radius: var(--radius-lg);
-      cursor: pointer;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-    }
+    .job-card { padding: 16px 18px; border-radius: 22px; cursor: pointer; }
     .job-card.selected {
-      border-color: rgba(104, 181, 255, 0.62);
-      background: var(--glass-fill-strong);
+      border-color: rgba(50, 145, 255, 0.62);
+      background: var(--glass-bg-elevated);
     }
-    .job-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 8px;
-    }
-    .job-name {
-      font-size: 14.5px;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      word-break: break-all;
-    }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 3px 9px;
-      border-radius: 99px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-    }
-    .badge.running { background: rgba(52, 211, 153, 0.2); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.35); }
-    .badge.done    { background: rgba(148, 163, 184, 0.18); color: var(--text-soft); border: 1px solid rgba(255, 255, 255, 0.15); }
-    .badge.kind    { background: rgba(104, 181, 255, 0.2); color: var(--accent); }
-    .pulse-dot {
-      width: 6px; height: 6px; border-radius: 50%; background: #34d399;
-      box-shadow: 0 0 8px #34d399;
-      animation: pulse 1.6s ease-in-out infinite;
-    }
-    @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.8); } }
-
-    .job-meta {
-      font-size: 12px;
-      color: var(--text-soft);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 8px;
-    }
+    .job-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .job-name { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; word-break: break-all; }
+    .job-meta { font-size: 12px; color: var(--muted-foreground); display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
     .job-lastlog {
-      font-size: 11.5px;
-      color: var(--text-muted);
-      background: rgba(0, 0, 0, 0.22);
-      padding: 7px 10px;
-      border-radius: 10px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      font-size: 11.5px; color: var(--muted-foreground);
+      background: var(--input-bg); padding: 7px 10px; border-radius: 11px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    html[data-theme="prism"] .job-lastlog { background: rgba(15, 23, 42, 0.06); }
-    .job-actions {
-      display: flex;
-      gap: 8px;
-      margin-top: 10px;
-    }
+    .job-actions { display: flex; gap: 8px; margin-top: 10px; }
 
-    /* Log Console */
-    .log-panel {
-      padding: 18px;
-      border-radius: var(--radius-xl);
-      position: sticky;
-      top: 18px;
-    }
+    .log-panel { padding: 20px; border-radius: 24px; position: sticky; top: 18px; }
     .log-box {
-      height: 460px;
-      overflow: auto;
-      padding: 14px;
-      border-radius: var(--radius-md);
-      background: rgba(4, 7, 14, 0.62);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      color: #dbeafe;
-      font-size: 12px;
-      line-height: 1.58;
-      white-space: pre-wrap;
-      word-break: break-all;
+      height: 460px; overflow: auto; padding: 14px; border-radius: 15px;
+      background: rgba(4, 7, 14, 0.72); border: 1px solid var(--border);
+      color: #dbeafe; font-size: 12px; line-height: 1.58;
+      white-space: pre-wrap; word-break: break-all;
     }
 
-    /* WebDAV Cards */
-    .dav-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-      gap: 16px;
-    }
-    .dav-card {
-      padding: 20px;
-      border-radius: var(--radius-lg);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    /* Toggle Switch */
-    .switch-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 11px 14px;
-      border-radius: var(--radius-md);
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    .switch {
-      position: relative;
-      width: 44px; height: 25px;
-      flex-shrink: 0;
-    }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider {
-      position: absolute; inset: 0; cursor: pointer;
-      border-radius: 99px;
-      background: rgba(255, 255, 255, 0.16);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      transition: all 0.26s var(--ease-spring);
-    }
-    .slider::before {
-      content: "";
-      position: absolute; left: 3px; top: 2.5px;
-      width: 18px; height: 18px; border-radius: 50%;
-      background: #fff;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-      transition: transform 0.28s var(--ease-spring);
-    }
-    .switch input:checked + .slider {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      border-color: rgba(255, 255, 255, 0.45);
-    }
-    .switch input:checked + .slider::before { transform: translateX(19px); }
-
-    /* Modal & Login Overlay */
-    .overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      display: none;
-      place-items: center;
-      padding: 20px;
-      background: rgba(4, 6, 12, 0.56);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-    }
-    .overlay.open { display: grid; animation: glass-in 0.28s ease both; }
-    .modal {
-      width: 100%;
-      max-width: 460px;
-      padding: 28px;
-    }
-
-    /* Toast */
-    .toast-wrap {
-      position: fixed;
-      right: 22px;
-      bottom: 22px;
-      z-index: 80;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-width: 380px;
-    }
-    .toast {
-      padding: 13px 18px;
-      border-radius: var(--radius-md);
-      font-size: 13.5px;
-      animation: glass-in 0.3s var(--ease-spring) both;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .toast.ok { border-color: rgba(52, 211, 153, 0.48); }
-    .toast.err { border-color: rgba(251, 113, 133, 0.56); }
-
-    /* Policy Banner */
-    .policy-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 12px 16px;
-      border-radius: var(--radius-md);
-      background: rgba(52, 211, 153, 0.1);
-      border: 1px solid rgba(52, 211, 153, 0.28);
-      font-size: 12.5px;
-      margin-bottom: 18px;
-    }
+    .dav-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+    .dav-card { padding: 20px; border-radius: 22px; display: flex; flex-direction: column; gap: 10px; }
 
     @media (max-width: 900px) {
       .telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .jobs-layout { grid-template-columns: 1fr; }
-      .form-grid { grid-template-columns: 1fr; }
+      .jobs-layout, .form-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 560px) {
       .telemetry-grid { grid-template-columns: 1fr; }
-      .glass-tab { padding: 7px 12px; font-size: 12.5px; }
+      .lg-tab { padding: 7px 12px; font-size: 12.5px; }
     }
   </style>
 </head>
 <body>
-  <!-- Ambient Fluid Canvas -->
+  <!-- Living Ambient Stage -->
   <div class="ambient-stage" aria-hidden="true">
     <div class="ambient-orb orb-1"></div>
     <div class="ambient-orb orb-2"></div>
@@ -810,85 +184,84 @@
     <div class="ambient-grid"></div>
   </div>
 
-  <!-- Login Overlay -->
-  <div id="loginOverlay" class="overlay">
-    <div class="glass modal">
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;">
+  <!-- Login Dialog -->
+  <div id="loginOverlay" class="lg-overlay">
+    <div class="lg-surface lg-dialog">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
         <div class="brand-icon">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
         </div>
         <div>
           <h2 style="font-size:18px;font-weight:600;">hfsync Console</h2>
-          <p style="font-size:12.5px;color:var(--text-soft);">输入 WebUI 管理员账号与密码以继续</p>
+          <p style="font-size:12.5px;color:var(--muted-foreground);">登录以管理同步任务、多 WebDAV 与 BitComet 反代</p>
         </div>
       </div>
       <form id="loginForm" style="display:flex;flex-direction:column;gap:14px;">
         <div class="field">
           <label>用户名</label>
-          <input class="glass-input" id="loginUser" value="admin" autocomplete="username" required />
+          <input class="lg-input" id="loginUser" value="admin" autocomplete="username" required />
         </div>
         <div class="field">
           <label>密码</label>
-          <input class="glass-input" id="loginPass" type="password" autocomplete="current-password" required />
+          <input class="lg-input" id="loginPass" type="password" autocomplete="current-password" required />
         </div>
         <div id="loginErr" style="color:var(--danger);font-size:12.5px;display:none;"></div>
-        <button type="submit" class="glass-btn primary" style="width:100%;margin-top:4px;">登录控制台</button>
+        <button type="submit" class="lg-btn primary lg block" style="margin-top:4px;">登录控制台</button>
       </form>
     </div>
   </div>
 
-  <!-- Add/Edit WebDAV Modal -->
-  <div id="davModal" class="overlay">
-    <div class="glass modal">
+  <!-- Add/Edit WebDAV Dialog -->
+  <div id="davModal" class="lg-overlay">
+    <div class="lg-surface lg-dialog">
       <div class="panel-header" style="margin-bottom:16px;">
         <div>
           <div class="panel-title" id="davModalTitle">添加 WebDAV 节点</div>
           <div class="panel-desc">支持 Alist / Nextcloud / S3 WebDAV 网关 / Nginx WebDAV</div>
         </div>
-        <button class="glass-btn sm" onclick="closeDavModal()">关闭</button>
+        <button type="button" class="lg-btn sm" onclick="closeDavModal()">关闭</button>
       </div>
       <form id="davForm" style="display:flex;flex-direction:column;gap:13px;">
         <div class="field">
-          <label>节点别名 (例如 ihep / alist)</label>
-          <input class="glass-input" id="davName" placeholder="main" required />
+          <label>节点别名 (例如 main / alist)</label>
+          <input class="lg-input" id="davName" placeholder="main" required />
         </div>
         <div class="field">
           <label>WebDAV URL</label>
-          <input class="glass-input" id="davUrl" placeholder="https://dav.example.com/dav" required />
+          <input class="lg-input mono" id="davUrl" placeholder="https://dav.example.com/dav" required />
         </div>
         <div class="form-grid" style="gap:12px;">
           <div class="field">
             <label>用户名 / AccessKey</label>
-            <input class="glass-input" id="davUser" placeholder="可选" />
+            <input class="lg-input" id="davUser" placeholder="可选" />
           </div>
           <div class="field">
             <label>密码 / SecretKey</label>
-            <input class="glass-input" id="davPass" type="password" placeholder="留空保持不变" />
+            <input class="lg-input" id="davPass" type="password" placeholder="留空保持不变" />
           </div>
         </div>
         <div class="field">
           <label>默认远端基础目录</label>
-          <input class="glass-input" id="davBase" placeholder="/models 或 /bucket" />
+          <input class="lg-input mono" id="davBase" placeholder="/models 或 /bucket" />
         </div>
-        <div class="switch-row">
+        <div class="lg-switch-row">
           <span style="font-size:13px;">校验 HTTPS 证书</span>
-          <label class="switch"><input type="checkbox" id="davVerify" checked /><span class="slider"></span></label>
+          <label class="lg-switch"><input type="checkbox" id="davVerify" checked /><span class="lg-switch-track"><span class="lg-switch-thumb"></span></span></label>
         </div>
-        <div class="switch-row">
+        <div class="lg-switch-row">
           <span style="font-size:13px;">加入默认上传节点</span>
-          <label class="switch"><input type="checkbox" id="davDefault" checked /><span class="slider"></span></label>
+          <label class="lg-switch"><input type="checkbox" id="davDefault" checked /><span class="lg-switch-track"><span class="lg-switch-thumb"></span></span></label>
         </div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px;">
-          <button type="button" class="glass-btn" onclick="closeDavModal()">取消</button>
-          <button type="submit" class="glass-btn primary">保存节点</button>
+          <button type="button" class="lg-btn" onclick="closeDavModal()">取消</button>
+          <button type="submit" class="lg-btn primary">保存节点</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- Main Shell -->
-  <div class="shell" id="appShell" style="opacity:0;transition:opacity 0.35s ease;">
-    <!-- Top Bar -->
+  <div class="shell" id="appShell">
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon">
@@ -899,72 +272,80 @@
           <p>Hugging Face · HTTP 多线程 · 无头 BitComet → 多 WebDAV 中转引擎</p>
         </div>
       </div>
+
       <div class="top-actions">
-        <a class="glass-pill" href="/bitcomet" style="text-decoration:none;" title="打开临时 BitComet 反代跳转页">
+        <a class="lg-btn" href="/bitcomet" title="打开临时 BitComet 反代跳转页">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
           BitComet 反代 ↗
         </a>
-        <button class="glass-pill" id="themeBtn" onclick="cycleTheme()" title="切换液态玻璃主题光效">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
-          <span id="themeLabel">Aurora</span>
+        <!-- Liquid Glass DropdownMenu for Theme Selection (/docs/dropdown-menu) -->
+        <button type="button" class="lg-btn" id="themeMenuBtn" aria-haspopup="menu" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          <span id="themeLabel">Aurora Dark</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        <button class="glass-pill" onclick="refreshAll()">
+        <button type="button" class="lg-btn" onclick="refreshAll()">
           <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
           刷新
         </button>
-        <button class="glass-pill" onclick="logout()">退出登录</button>
+        <!-- Quick Account DropdownMenu -->
+        <button type="button" class="lg-btn" id="accountMenuBtn" aria-haspopup="menu" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          <span id="currentUserLabel">admin</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
       </div>
     </header>
 
     <!-- Live System Telemetry -->
     <section class="telemetry-grid">
-      <div class="glass stat-card">
+      <div class="lg-surface stat-card">
         <div class="stat-label"><span>VPS 磁盘余量</span><span class="mono" id="statDiskPct">--%</span></div>
         <div class="stat-value mono" id="statDiskFree">-- GB</div>
         <div class="liquid-bar"><div class="liquid-bar-fill" id="statDiskBar" style="width:0%"></div></div>
         <div class="stat-sub" id="statDiskPolicy">自动磁盘保护计算中...</div>
       </div>
-      <div class="glass stat-card">
-        <div class="stat-label"><span>后台任务</span><span class="badge running" id="statRunningBadge"><span class="pulse-dot"></span><span id="statRunning">0</span> 运行中</span></div>
+      <div class="lg-surface stat-card">
+        <div class="stat-label"><span>后台任务</span><span class="lg-badge running"><span class="pulse-dot"></span><span id="statRunning">0</span> 运行中</span></div>
         <div class="stat-value mono" id="statTotalJobs">0</div>
-        <div class="stat-sub" id="statJobsSub">支持断开浏览器后台持续传输</div>
+        <div class="stat-sub">断开浏览器与 SSH 后仍在后台持续运行</div>
       </div>
-      <div class="glass stat-card">
-        <div class="stat-label"><span>下载引擎</span><span class="badge kind" id="statBtEngine">bitcomet</span></div>
+      <div class="lg-surface stat-card">
+        <div class="stat-label"><span>下载引擎</span><span class="lg-badge kind" id="statBtEngine">bitcomet</span></div>
         <div class="stat-value" style="font-size:17px;margin-top:4px;" id="statEngines">检测中...</div>
         <div class="stat-sub" id="statRam">内存: --</div>
       </div>
-      <div class="glass stat-card">
+      <div class="lg-surface stat-card">
         <div class="stat-label"><span>WebDAV 节点</span><span class="mono" id="statDavCount">0 个</span></div>
         <div class="stat-value" style="font-size:17px;margin-top:4px;" id="statDavDefaults">--</div>
-        <div class="stat-sub">支持勾选任意多个节点并发分发</div>
+        <div class="stat-sub">支持勾选多个节点并发分发</div>
       </div>
     </section>
 
-    <!-- Main Liquid Glass Sliding Navigation -->
+    <!-- Sliding Liquid Glass Main Navigation (/docs/tabs) -->
     <div class="nav-row">
-      <div class="glass-tabs" id="mainTabs" role="tablist">
-        <div class="glass-tabs-thumb" id="mainTabsThumb"></div>
-        <button class="glass-tab active" data-view="transfer">新建同步</button>
-        <button class="glass-tab" data-view="jobs">后台任务 <span class="tab-badge" id="navJobsCount">0</span></button>
-        <button class="glass-tab" data-view="webdav">WebDAV 节点</button>
-        <button class="glass-tab" data-view="settings">BT 与系统设置</button>
+      <div class="lg-tabs" id="mainTabs" role="tablist">
+        <div class="lg-tabs-thumb"></div>
+        <button type="button" class="lg-tab active" data-view="transfer">新建同步</button>
+        <button type="button" class="lg-tab" data-view="jobs">后台任务 <span class="lg-tab-badge" id="navJobsCount">0</span></button>
+        <button type="button" class="lg-tab" data-view="webdav">WebDAV 节点</button>
+        <button type="button" class="lg-tab" data-view="settings">BT 与系统设置</button>
       </div>
     </div>
 
     <!-- VIEW 1: NEW TRANSFER -->
     <section id="view-transfer" class="glass-view active">
-      <div class="glass panel">
+      <div class="lg-surface panel">
         <div class="panel-header">
           <div>
             <div class="panel-title">创建后台同步任务</div>
             <div class="panel-desc">自动应用低磁盘保护策略，上传完毕立刻删除本地临时文件</div>
           </div>
-          <div class="glass-tabs" id="srcTabs">
-            <div class="glass-tabs-thumb" id="srcTabsThumb"></div>
-            <button class="glass-tab active" data-src="hf">Hugging Face</button>
-            <button class="glass-tab" data-src="http">HTTP 多线程</button>
-            <button class="glass-tab" data-src="bt">BT / 磁力</button>
+          <div class="lg-tabs" id="srcTabs">
+            <div class="lg-tabs-thumb"></div>
+            <button type="button" class="lg-tab active" data-src="hf">Hugging Face</button>
+            <button type="button" class="lg-tab" data-src="http">HTTP 多线程</button>
+            <button type="button" class="lg-tab" data-src="bt">BT / 磁力</button>
           </div>
         </div>
 
@@ -972,22 +353,21 @@
           <span>🛡️ <strong>自动磁盘保护已激活</strong>：正在读取 VPS 磁盘策略...</span>
         </div>
 
-        <!-- Multi-WebDAV Target Picker (shared across HF / HTTP / BT) -->
         <div class="field" style="margin-bottom:20px;">
           <label>选择上传目标 WebDAV 节点（点击可多选，留空使用默认节点）</label>
           <div class="dav-picker" id="transferDavPicker"></div>
         </div>
 
-        <!-- Sub-form: Hugging Face -->
+        <!-- HF Form -->
         <form id="hfForm" class="src-pane">
           <div class="form-grid">
             <div class="field full">
               <label>Hugging Face 仓库链接或 Repo ID *</label>
-              <input class="glass-input mono" id="hfTarget" placeholder="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct 或 HiggsQi/essay-humanizer" required />
+              <input class="lg-input mono" id="hfTarget" placeholder="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct" required />
             </div>
             <div class="field">
               <label>仓库类型</label>
-              <select class="glass-select" id="hfType">
+              <select id="hfType">
                 <option value="">自动识别 (URL / 默认 model)</option>
                 <option value="model">model</option>
                 <option value="dataset">dataset</option>
@@ -996,7 +376,7 @@
             </div>
             <div class="field">
               <label>传输模式</label>
-              <select class="glass-select" id="hfMode">
+              <select id="hfMode">
                 <option value="">auto（自动 aria2c 边下边传 + 超大文件零磁盘回退）</option>
                 <option value="aria2">aria2（强制多线程落盘后删）</option>
                 <option value="stream">stream（纯零磁盘内存流式直传）</option>
@@ -1004,74 +384,76 @@
             </div>
             <div class="field">
               <label>仅包含 Glob（可选，逗号分隔）</label>
-              <input class="glass-input mono" id="hfInclude" placeholder="*.safetensors, *.json" />
+              <input class="lg-input mono" id="hfInclude" placeholder="*.safetensors, *.json" />
             </div>
             <div class="field">
               <label>排除 Glob（可选，逗号分隔）</label>
-              <input class="glass-input mono" id="hfExclude" placeholder="*.bin" />
+              <input class="lg-input mono" id="hfExclude" placeholder="*.bin" />
             </div>
             <div class="field">
               <label>分支 / Revision</label>
-              <input class="glass-input mono" id="hfRevision" value="main" />
+              <input class="lg-input mono" id="hfRevision" value="main" />
             </div>
             <div class="field">
               <label>覆盖远端完整目录（可选，默认 &lt;base&gt;/&lt;项目名&gt;）</label>
-              <input class="glass-input mono" id="hfRemoteDir" placeholder="留空自动按节点 remote_base 拼接" />
+              <input class="lg-input mono" id="hfRemoteDir" placeholder="留空自动按节点 remote_base 拼接" />
             </div>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:20px;">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--text-soft);cursor:pointer;">
-              <input type="checkbox" id="hfOverwrite" /> 强制覆盖远端同名同大小文件
+            <label class="lg-checkbox">
+              <input type="checkbox" id="hfOverwrite" />
+              <span class="lg-checkbox-box"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>
+              <span>强制覆盖远端同名同大小文件</span>
             </label>
-            <button type="submit" class="glass-btn primary">🚀 启动 Hugging Face 后台同步</button>
+            <button type="submit" class="lg-btn primary lg">启动 Hugging Face 后台同步</button>
           </div>
         </form>
 
-        <!-- Sub-form: HTTP Multi-threaded -->
+        <!-- HTTP Form -->
         <form id="httpForm" class="src-pane" style="display:none;">
           <div class="form-grid">
             <div class="field full">
               <label>HTTP / HTTPS 下载链接（支持多行批量，每行一个）*</label>
-              <textarea class="glass-textarea mono" id="httpUrls" placeholder="https://releases.ubuntu.com/24.04/ubuntu-24.04-live-server-amd64.iso" required></textarea>
+              <textarea class="lg-textarea mono" id="httpUrls" placeholder="https://releases.ubuntu.com/24.04/ubuntu-24.04-live-server-amd64.iso" required></textarea>
             </div>
             <div class="field">
               <label>远端子目录名（可选）</label>
-              <input class="glass-input" id="httpName" placeholder="例如 iso 或 archive" />
+              <input class="lg-input" id="httpName" placeholder="例如 iso 或 archive" />
             </div>
             <div class="field">
               <label>重命名文件（仅单链接时有效）</label>
-              <input class="glass-input" id="httpFilename" placeholder="留空自动读取 Content-Disposition" />
+              <input class="lg-input" id="httpFilename" placeholder="留空自动读取 Content-Disposition" />
             </div>
             <div class="field">
               <label>自定义 Header（可选，每行一条 Key: Value）</label>
-              <textarea class="glass-textarea mono" id="httpHeaders" style="min-height:68px;" placeholder="Authorization: Bearer xxx&#10;Cookie: session=..."></textarea>
+              <textarea class="lg-textarea mono" id="httpHeaders" style="min-height:68px;" placeholder="Authorization: Bearer xxx&#10;Cookie: session=..."></textarea>
             </div>
             <div class="field">
-              <label>Referer / 限速 / 出口</label>
-              <div style="display:flex;flex-direction:column;gap:8px;">
-                <input class="glass-input" id="httpReferer" placeholder="Referer (可选)" />
-                <div style="display:flex;gap:8px;">
-                  <input class="glass-input" id="httpSpeed" placeholder="限速如 50M" />
-                  <select class="glass-select" id="httpMode">
+              <label>Referer / 限速 / 传输模式</label>
+              <div style="display:flex;flex-direction:column;gap:9px;">
+                <input class="lg-input" id="httpReferer" placeholder="Referer (可选)" />
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <input class="lg-input" id="httpSpeed" placeholder="限速如 50M" />
+                  <select id="httpMode">
                     <option value="">模式: auto</option>
-                    <option value="aria2">aria2</option>
-                    <option value="stream">stream (零磁盘)</option>
+                    <option value="aria2">aria2 多线程</option>
+                    <option value="stream">stream 零磁盘</option>
                   </select>
                 </div>
               </div>
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;margin-top:20px;">
-            <button type="submit" class="glass-btn primary">⚡ 启动 HTTP 多线程后台同步</button>
+            <button type="submit" class="lg-btn primary lg">启动 HTTP 多线程后台同步</button>
           </div>
         </form>
 
-        <!-- Sub-form: BitTorrent / Magnet -->
+        <!-- BT Form -->
         <form id="btForm" class="src-pane" style="display:none;">
           <div class="form-grid">
             <div class="field full">
               <label>磁力链接 (magnet:?...) 或拖拽上传 .torrent 种子文件 *</label>
-              <input class="glass-input mono" id="btSource" placeholder="magnet:?xt=urn:btih:..." />
+              <input class="lg-input mono" id="btSource" placeholder="magnet:?xt=urn:btih:..." />
               <div class="dropzone" id="torrentDrop" style="margin-top:8px;">
                 点击或拖拽本地 <span class="mono">.torrent</span> 文件到此处
                 <input type="file" id="torrentFileInput" accept=".torrent" style="display:none;" />
@@ -1079,22 +461,22 @@
             </div>
             <div class="field">
               <label>BT 下载引擎</label>
-              <select class="glass-select" id="btEngine">
+              <select id="btEngine">
                 <option value="bitcomet">无头 BitComet (bitcometd — 强 BT 能力 + 长效种子)</option>
                 <option value="aria2">aria2c (--select-file 超小盘分批切片)</option>
               </select>
             </div>
             <div class="field">
               <label>远端项目目录名（可选）</label>
-              <input class="glass-input" id="btName" placeholder="留空自动使用种子名" />
+              <input class="lg-input" id="btName" placeholder="留空自动使用种子名" />
             </div>
             <div class="field">
               <label>防 Abuse 出口网卡 / IP</label>
-              <select class="glass-select" id="btInterface"></select>
+              <select id="btInterface"></select>
             </div>
             <div class="field">
               <label>IP 协议栈模式（双栈网卡单栈隔离 + 自动恢复）</label>
-              <select class="glass-select" id="btIpMode">
+              <select id="btIpMode">
                 <option value="">跟随系统默认</option>
                 <option value="dual">dual（IPv4 + IPv6 双栈）</option>
                 <option value="ipv6">ipv6（仅 IPv6，内核拦截 IPv4 防 Abuse + 自动恢复）</option>
@@ -1102,8 +484,8 @@
               </select>
             </div>
             <div class="field">
-              <label>TrackersList 预设 (trackerslist.com)</label>
-              <select class="glass-select" id="btTrackerPreset">
+              <label>TrackersList 预设 (trackerslist.com，自动同步进 BitComet)</label>
+              <select id="btTrackerPreset">
                 <option value="">跟随系统默认 (best)</option>
                 <option value="best">best (精选高速)</option>
                 <option value="all">all (全部 Tracker)</option>
@@ -1113,12 +495,12 @@
               </select>
             </div>
             <div class="field">
-              <label>仅包含 / 排除文件 Glob（可选）</label>
-              <input class="glass-input mono" id="btInclude" placeholder="如 *.mp4, *.mkv（留空全部）" />
+              <label>仅包含文件 Glob（可选）</label>
+              <input class="lg-input mono" id="btInclude" placeholder="如 *.mp4, *.mkv（留空全部）" />
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;margin-top:20px;">
-            <button type="submit" class="glass-btn primary">🧲 启动 BT 后台下载并自动上传</button>
+            <button type="submit" class="lg-btn primary lg">启动 BT 后台下载并自动上传</button>
           </div>
         </form>
       </div>
@@ -1128,13 +510,16 @@
     <section id="view-jobs" class="glass-view">
       <div class="jobs-layout">
         <div class="job-list" id="jobsContainer"></div>
-        <div class="glass log-panel">
+        <div class="lg-surface log-panel">
           <div class="panel-header" style="margin-bottom:12px;">
             <div>
               <div class="panel-title" style="font-size:15px;" id="logTitle">实时日志</div>
-              <div class="panel-desc" id="logSub">点击左侧任务查看实时输出（每 2 秒自动刷新）</div>
+              <div class="panel-desc" id="logSub">点击左侧任务查看实时输出（每 3 秒自动刷新）</div>
             </div>
-            <button class="glass-btn sm" onclick="fetchSelectedLog(true)">刷新日志</button>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="lg-btn sm" onclick="copyCurrentLog(this)">复制日志</button>
+              <button type="button" class="lg-btn sm" onclick="fetchSelectedLog(true)">刷新</button>
+            </div>
           </div>
           <pre class="log-box mono" id="logBox">请选择一个任务查看日志...</pre>
         </div>
@@ -1143,15 +528,15 @@
 
     <!-- VIEW 3: WEBDAV NODES -->
     <section id="view-webdav" class="glass-view">
-      <div class="glass panel">
+      <div class="lg-surface panel">
         <div class="panel-header">
           <div>
             <div class="panel-title">多 WebDAV 节点管理</div>
             <div class="panel-desc">支持添加多个目标节点，点击“测试全部”实时校验鉴权与连通性</div>
           </div>
           <div style="display:flex;gap:10px;">
-            <button class="glass-btn" onclick="testAllDavs()">测试全部连通性</button>
-            <button class="glass-btn primary" onclick="openDavModal()">+ 添加节点</button>
+            <button type="button" class="lg-btn" onclick="testAllDavs()">测试全部连通性</button>
+            <button type="button" class="lg-btn primary" onclick="openDavModal()">+ 添加节点</button>
           </div>
         </div>
         <div class="dav-grid" id="davGrid"></div>
@@ -1160,15 +545,15 @@
 
     <!-- VIEW 4: BT & SYSTEM SETTINGS -->
     <section id="view-settings" class="glass-view">
-      <div class="glass panel">
+      <div class="lg-surface panel">
         <div class="panel-header">
           <div>
             <div class="panel-title">BT 引擎、防 Abuse 出口与全局配置</div>
             <div class="panel-desc">修改将持久化保存至 ~/.config/hfsync/config.json (权限 600)</div>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button class="glass-btn sm" onclick="refreshTrackers()">🔄 刷新 TrackersList</button>
-            <button class="glass-btn sm" onclick="restoreFirewall()">🛡️ 检查/恢复 BT 防火墙</button>
+            <button type="button" class="lg-btn sm" onclick="refreshTrackers()">🔄 刷新并同步 TrackersList 到 BitComet</button>
+            <button type="button" class="lg-btn sm" onclick="restoreFirewall()">🛡️ 检查/恢复 BT 防火墙</button>
           </div>
         </div>
 
@@ -1176,30 +561,30 @@
           <div class="form-grid">
             <div class="field">
               <label>默认 BT 引擎</label>
-              <select class="glass-select" id="cfgBtEngine">
+              <select id="cfgBtEngine">
                 <option value="bitcomet">bitcomet（无头 bitcometd，推荐）</option>
                 <option value="aria2">aria2（超小盘分批切片）</option>
               </select>
             </div>
             <div class="field">
               <label>外部常驻 bitcometd WebUI 地址（留空自动托管拉起）</label>
-              <input class="glass-input mono" id="cfgBcUrl" placeholder="http://127.0.0.1:10113" />
+              <input class="lg-input mono" id="cfgBcUrl" placeholder="http://127.0.0.1:10113" />
             </div>
             <div class="field">
               <label>BitComet WebUI 用户名</label>
-              <input class="glass-input" id="cfgBcUser" placeholder="admin" />
+              <input class="lg-input" id="cfgBcUser" placeholder="admin" />
             </div>
             <div class="field">
               <label>BitComet WebUI 密码</label>
-              <input class="glass-input" id="cfgBcPass" type="password" placeholder="留空保持不变" />
+              <input class="lg-input" id="cfgBcPass" type="password" placeholder="留空保持不变" />
             </div>
             <div class="field">
               <label>默认 BT 防 Abuse 出口网卡 / IP</label>
-              <select class="glass-select" id="cfgBtIface"></select>
+              <select id="cfgBtIface"></select>
             </div>
             <div class="field">
               <label>默认 BT IP 协议栈模式</label>
-              <select class="glass-select" id="cfgBtIpMode">
+              <select id="cfgBtIpMode">
                 <option value="dual">dual（IPv4 + IPv6 双栈）</option>
                 <option value="ipv6">ipv6（仅 IPv6，拦截 IPv4 + 自动恢复）</option>
                 <option value="ipv4">ipv4（仅 IPv4，拦截 IPv6 + 自动恢复）</option>
@@ -1207,67 +592,62 @@
             </div>
             <div class="field">
               <label>默认 BT HTTP 代理（可选）</label>
-              <input class="glass-input mono" id="cfgBtProxy" placeholder="http://127.0.0.1:7890" />
+              <input class="lg-input mono" id="cfgBtProxy" placeholder="http://127.0.0.1:7890" />
             </div>
             <div class="field">
               <label>默认 TrackersList 预设</label>
-              <select class="glass-select" id="cfgBtTracker">
-                <option value="best">best</option>
-                <option value="all">all</option>
-                <option value="http">http</option>
-                <option value="best_ip">best_ip</option>
-                <option value="all_ip">all_ip</option>
-                <option value="none">none</option>
+              <select id="cfgBtTracker">
+                <option value="best">best (精选高速)</option>
+                <option value="all">all (全部 Tracker)</option>
+                <option value="http">http (仅 HTTP/HTTPS)</option>
+                <option value="best_ip">best_ip (带 IP 精选)</option>
+                <option value="all_ip">all_ip (带 IP 全部)</option>
+                <option value="none">none (关闭自动同步)</option>
               </select>
             </div>
             <div class="field">
               <label>Hugging Face 端点（国内可用 https://hf-mirror.com）</label>
-              <input class="glass-input mono" id="cfgHfEndpoint" />
+              <input class="lg-input mono" id="cfgHfEndpoint" />
             </div>
             <div class="field">
               <label>Hugging Face Token（私有/受限仓库）</label>
-              <input class="glass-input mono" id="cfgHfToken" type="password" placeholder="留空保持不变" />
+              <input class="lg-input mono" id="cfgHfToken" type="password" placeholder="留空保持不变" />
             </div>
             <div class="field">
               <label>aria2c 线程数 (-x / -s)</label>
               <div style="display:flex;gap:10px;">
-                <input class="glass-input mono" id="cfgAriaX" type="number" min="1" max="64" />
-                <input class="glass-input mono" id="cfgAriaS" type="number" min="1" max="64" />
+                <input class="lg-input mono" id="cfgAriaX" type="number" min="1" max="64" />
+                <input class="lg-input mono" id="cfgAriaS" type="number" min="1" max="64" />
               </div>
             </div>
             <div class="field">
-              <label>安全选项</label>
+              <label>防 Abuse 安全策略</label>
               <div style="display:flex;flex-direction:column;gap:8px;">
-                <div class="switch-row">
+                <div class="lg-switch-row">
                   <span style="font-size:12.5px;">内核级单栈隔离与自动恢复 (strict_ip)</span>
-                  <label class="switch"><input type="checkbox" id="cfgStrictIp" /><span class="slider"></span></label>
+                  <label class="lg-switch"><input type="checkbox" id="cfgStrictIp" /><span class="lg-switch-track"><span class="lg-switch-thumb"></span></span></label>
                 </div>
-                <div class="switch-row">
+                <div class="lg-switch-row">
                   <span style="font-size:12.5px;">出口掉线/未配置时拒绝启动 BT (require_egress)</span>
-                  <label class="switch"><input type="checkbox" id="cfgReqEgress" /><span class="slider"></span></label>
+                  <label class="lg-switch"><input type="checkbox" id="cfgReqEgress" /><span class="lg-switch-track"><span class="lg-switch-thumb"></span></span></label>
                 </div>
               </div>
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;margin-top:22px;">
-            <button type="submit" class="glass-btn primary">保存全部配置</button>
+            <button type="submit" class="lg-btn primary lg">保存全部配置</button>
           </div>
         </form>
       </div>
     </section>
   </div>
 
-  <!-- Toasts -->
-  <div class="toast-wrap" id="toastWrap"></div>
-
+  <script src="/assets/liquid-glass.js"></script>
   <script>
-    const THEMES = [
-      { id: "aurora", label: "Aurora" },
-      { id: "tahoe",  label: "Tahoe" },
-      { id: "rose",   label: "Rose" },
-      { id: "prism",  label: "Prism Light" },
-    ];
-    let themeIdx = Math.max(0, THEMES.findIndex(t => t.id === (localStorage.getItem("hfsync_theme") || "aurora")));
+    const LG = window.LiquidGlass;
+    const escapeHtml = LG.escapeHtml;
+    const toast = LG.toast;
+
     let state = {
       overview: null,
       jobs: [],
@@ -1276,84 +656,70 @@
       selectedDavs: new Set(),
       selectedJob: null,
       config: null,
-      torrentFile: null, // { name, b64 }
+      torrentFile: null,
     };
 
-    function applyTheme() {
-      const t = THEMES[themeIdx];
-      document.documentElement.setAttribute("data-theme", t.id);
-      document.getElementById("themeLabel").textContent = t.label;
-      localStorage.setItem("hfsync_theme", t.id);
-    }
-    function cycleTheme() {
-      themeIdx = (themeIdx + 1) % THEMES.length;
-      applyTheme();
-    }
-    applyTheme();
+    // Upgrade ALL native <select> elements into Liquid Glass Select Popovers
+    LG.enhanceAllSelects();
 
-    // Pointer-tracking caustic glass glare on all .glass cards
-    document.addEventListener("pointermove", (e) => {
-      const target = e.target.closest(".glass");
-      if (!target) return;
-      const rect = target.getBoundingClientRect();
-      target.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-      target.style.setProperty("--my", `${e.clientY - rect.top}px`);
-    }, { passive: true });
-
-    // Sliding pill positioning helper
-    function moveThumb(containerId, thumbId) {
-      const box = document.getElementById(containerId);
-      const thumb = document.getElementById(thumbId);
-      if (!box || !thumb) return;
-      const active = box.querySelector(".glass-tab.active");
-      if (!active) return;
-      const boxRect = box.getBoundingClientRect();
-      const actRect = active.getBoundingClientRect();
-      thumb.style.width = `${actRect.width}px`;
-      thumb.style.transform = `translateX(${actRect.left - boxRect.left - 5}px)`;
-    }
-
-    function initSegmented(containerId, thumbId, onChange) {
-      const box = document.getElementById(containerId);
-      box.querySelectorAll(".glass-tab").forEach(btn => {
-        btn.addEventListener("click", () => {
-          box.querySelectorAll(".glass-tab").forEach(b => b.classList.remove("active"));
-          btn.classList.add("active");
-          moveThumb(containerId, thumbId);
-          onChange(btn);
-        });
+    // Theme DropdownMenu (/docs/dropdown-menu)
+    const themeBtn = document.getElementById("themeMenuBtn");
+    themeBtn.addEventListener("click", () => {
+      const cur = LG.getTheme();
+      const items = [
+        { type: "label", label: "Liquid Glass 外观主题" },
+        ...LG.THEMES.map(t => ({ value: t.id, label: t.label, desc: t.desc, selected: t.id === cur })),
+      ];
+      LG.openMenuPopover(themeBtn, items, {
+        minWidth: 230,
+        align: "right",
+        onSelect: (it) => {
+          LG.setTheme(it.value);
+          toast(`已切换外观: ${it.label}`);
+        },
       });
-      requestAnimationFrame(() => moveThumb(containerId, thumbId));
-      window.addEventListener("resize", () => moveThumb(containerId, thumbId));
-    }
+    });
 
-    initSegmented("mainTabs", "mainTabsThumb", (btn) => {
+    // Account DropdownMenu (/docs/dropdown-menu)
+    const accBtn = document.getElementById("accountMenuBtn");
+    accBtn.addEventListener("click", () => {
+      LG.openMenuPopover(accBtn, [
+        { type: "label", label: "快捷操作" },
+        { value: "bc", label: "打开 BitComet 临时反代 ↗", desc: "受登录保护的同源反代入口" },
+        { value: "tr", label: "同步 TrackersList 到 BitComet", desc: "从 trackerslist.com 刷新" },
+        { value: "fw", label: "检查/恢复 BT 防火墙规则", desc: "清理残留 HFSYNC_BT_GUARD" },
+        { type: "separator" },
+        { value: "logout", label: "退出登录", danger: true },
+      ], {
+        minWidth: 250,
+        align: "right",
+        onSelect: (it) => {
+          if (it.value === "bc") location.href = "/bitcomet";
+          else if (it.value === "tr") refreshTrackers();
+          else if (it.value === "fw") restoreFirewall();
+          else if (it.value === "logout") logout();
+        },
+      });
+    });
+
+    // Sliding Tabs (/docs/tabs)
+    let syncSrcTabs = null;
+    const syncMainTabs = LG.initTabs("mainTabs", (btn) => {
       const view = btn.dataset.view;
       document.querySelectorAll(".glass-view").forEach(v => v.classList.remove("active"));
       document.getElementById(`view-${view}`).classList.add("active");
-      if (view === "transfer") requestAnimationFrame(() => moveThumb("srcTabs", "srcTabsThumb"));
+      if (view === "transfer" && syncSrcTabs) syncSrcTabs();
       if (view === "jobs") fetchJobs();
     });
-
-    initSegmented("srcTabs", "srcTabsThumb", (btn) => {
+    syncSrcTabs = LG.initTabs("srcTabs", (btn) => {
       const src = btn.dataset.src;
       document.querySelectorAll(".src-pane").forEach(f => f.style.display = "none");
-      document.getElementById(`${src}Form`).style.display = "block";
+      const pane = document.getElementById(`${src}Form`);
+      pane.style.display = "block";
+      pane.classList.remove("glass-in");
+      void pane.offsetWidth;
+      pane.classList.add("glass-in");
     });
-
-    // Toast notifications
-    function toast(msg, type = "ok") {
-      const wrap = document.getElementById("toastWrap");
-      const el = document.createElement("div");
-      el.className = `glass toast ${type}`;
-      el.innerHTML = `<span>${type === "ok" ? "✨" : "⚠️"}</span><span>${escapeHtml(msg)}</span>`;
-      wrap.appendChild(el);
-      setTimeout(() => { el.style.opacity = "0"; el.style.transform = "translateY(6px)"; setTimeout(() => el.remove(), 260); }, 3600);
-    }
-
-    function escapeHtml(s) {
-      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-    }
 
     async function api(path, opts = {}) {
       const res = await fetch(path, {
@@ -1371,7 +737,7 @@
 
     function showLogin() {
       document.getElementById("loginOverlay").classList.add("open");
-      document.getElementById("appShell").style.opacity = "0.25";
+      document.getElementById("appShell").style.opacity = "0.22";
     }
     function hideLogin() {
       document.getElementById("loginOverlay").classList.remove("open");
@@ -1383,16 +749,19 @@
       const errEl = document.getElementById("loginErr");
       errEl.style.display = "none";
       try {
-        await api("/api/auth/login", {
+        const res = await api("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({
             username: document.getElementById("loginUser").value,
             password: document.getElementById("loginPass").value,
           }),
         });
+        document.getElementById("currentUserLabel").textContent = res.username || "admin";
         hideLogin();
-        toast("欢迎回来，已进入 hfsync 控制台");
+        toast("登录成功，欢迎使用 hfsync");
         await refreshAll();
+        if (syncMainTabs) syncMainTabs();
+        if (syncSrcTabs) syncSrcTabs();
       } catch (err) {
         errEl.textContent = err.message;
         errEl.style.display = "block";
@@ -1402,6 +771,25 @@
     async function logout() {
       await fetch("/api/auth/logout", { method: "POST" });
       showLogin();
+    }
+
+    function populateInterfaceSelect(selectId, interfaces, allowDefault) {
+      const sel = document.getElementById(selectId);
+      const cur = sel.value;
+      sel.innerHTML = "";
+      const opt0 = document.createElement("option");
+      opt0.value = "";
+      opt0.textContent = allowDefault ? "跟随系统默认配置" : "不绑定（直连默认路由）";
+      sel.appendChild(opt0);
+      for (const item of interfaces || []) {
+        const opt = document.createElement("option");
+        opt.value = item.name;
+        const addrs = [...(item.ipv4 || []), ...(item.ipv6 || [])].slice(0, 2).join(", ");
+        opt.textContent = addrs ? `${item.name} (${addrs})` : item.name;
+        sel.appendChild(opt);
+      }
+      if (cur) sel.value = cur;
+      LG.syncSelect(sel);
     }
 
     async function fetchOverview() {
@@ -1426,27 +814,8 @@
       document.getElementById("statBtEngine").textContent = d.bt_engine || "bitcomet";
       document.getElementById("statRam").textContent = d.ram ? `内存可用 ${d.ram.avail_mb} MB / ${d.ram.total_mb} MB` : "系统状态正常";
 
-      // Populate interface selects
       populateInterfaceSelect("btInterface", d.interfaces, true);
       populateInterfaceSelect("cfgBtIface", d.interfaces, false);
-    }
-
-    function populateInterfaceSelect(selectId, interfaces, allowDefault) {
-      const sel = document.getElementById(selectId);
-      const cur = sel.value;
-      sel.innerHTML = "";
-      const opt0 = document.createElement("option");
-      opt0.value = "";
-      opt0.textContent = allowDefault ? "跟随系统默认配置" : "不绑定（直连默认路由）";
-      sel.appendChild(opt0);
-      for (const item of interfaces || []) {
-        const opt = document.createElement("option");
-        opt.value = item.name;
-        const addrs = [...(item.ipv4 || []), ...(item.ipv6 || [])].slice(0, 2).join(", ");
-        opt.textContent = addrs ? `${item.name} (${addrs})` : item.name;
-        sel.appendChild(opt);
-      }
-      if (cur) sel.value = cur;
     }
 
     async function fetchDavs() {
@@ -1457,7 +826,6 @@
 
       document.getElementById("statDavCount").textContent = `${names.length} 个`;
       document.getElementById("statDavDefaults").textContent = state.defaultDavs.length ? state.defaultDavs.join(", ") : "未设置默认";
-
       if (state.selectedDavs.size === 0 && state.defaultDavs.length > 0) {
         state.defaultDavs.forEach(n => state.selectedDavs.add(n));
       }
@@ -1469,20 +837,18 @@
       const box = document.getElementById("transferDavPicker");
       const names = Object.keys(state.davs);
       if (!names.length) {
-        box.innerHTML = `<span style="font-size:13px;color:var(--warn);">尚未配置 WebDAV 节点，请先前往“WebDAV 节点”页签添加。</span>`;
+        box.innerHTML = `<span style="font-size:13px;color:var(--warn);">尚未配置 WebDAV 节点，请先前往“WebDAV 节点”添加。</span>`;
         return;
       }
       box.innerHTML = names.map(name => {
         const sel = state.selectedDavs.has(name);
         const base = state.davs[name].remote_base || "/";
         return `<button type="button" class="dav-chip ${sel ? "selected" : ""}" onclick="toggleSelectDav('${escapeHtml(name)}')">
-          <span class="dav-dot"></span>
-          <span>${escapeHtml(name)}</span>
+          <span class="dav-dot"></span><span>${escapeHtml(name)}</span>
           <span class="mono" style="font-size:11px;opacity:0.72;">${escapeHtml(base)}</span>
         </button>`;
       }).join("");
     }
-
     function toggleSelectDav(name) {
       if (state.selectedDavs.has(name)) state.selectedDavs.delete(name);
       else state.selectedDavs.add(name);
@@ -1493,27 +859,27 @@
       const grid = document.getElementById("davGrid");
       const names = Object.keys(state.davs);
       if (!names.length) {
-        grid.innerHTML = `<div style="color:var(--text-soft);font-size:13.5px;">暂无节点，点击右上角“+ 添加节点”开始配置。</div>`;
+        grid.innerHTML = `<div style="color:var(--muted-foreground);font-size:13.5px;">暂无节点，点击右上角“+ 添加节点”开始配置。</div>`;
         return;
       }
       const defSet = new Set(state.defaultDavs);
       grid.innerHTML = names.map(name => {
         const n = state.davs[name];
         const isDef = defSet.has(name);
-        return `<div class="glass dav-card">
+        return `<div class="lg-surface dav-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <strong style="font-size:15px;">${escapeHtml(name)}</strong>
-            ${isDef ? `<span class="badge running">默认节点</span>` : `<span class="badge done">备用</span>`}
+            ${isDef ? `<span class="lg-badge running">默认节点</span>` : `<span class="lg-badge done">备用</span>`}
           </div>
-          <div class="mono" style="font-size:12px;color:var(--text-soft);word-break:break-all;">${escapeHtml(n.url)}</div>
-          <div style="font-size:12px;color:var(--text-muted);">
+          <div class="mono" style="font-size:12px;color:var(--muted-foreground);word-break:break-all;">${escapeHtml(n.url)}</div>
+          <div style="font-size:12px;color:var(--muted-foreground);">
             目录: <span class="mono">${escapeHtml(n.remote_base || "/")}</span> · 用户: <span class="mono">${escapeHtml(n.user || "(无)")}</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
-            <button class="glass-btn sm" onclick="testOneDav('${escapeHtml(name)}')">测试</button>
-            <button class="glass-btn sm" onclick="toggleDefaultDav('${escapeHtml(name)}')">${isDef ? "取消默认" : "设为默认"}</button>
-            <button class="glass-btn sm" onclick="openDavModal('${escapeHtml(name)}')">编辑</button>
-            <button class="glass-btn sm danger" onclick="deleteDav('${escapeHtml(name)}')">删除</button>
+            <button type="button" class="lg-btn sm" onclick="testOneDav('${escapeHtml(name)}')">测试</button>
+            <button type="button" class="lg-btn sm" onclick="toggleDefaultDav('${escapeHtml(name)}')">${isDef ? "取消默认" : "设为默认"}</button>
+            <button type="button" class="lg-btn sm" onclick="openDavModal('${escapeHtml(name)}')">编辑</button>
+            <button type="button" class="lg-btn sm danger" onclick="deleteDav('${escapeHtml(name)}')">删除</button>
           </div>
         </div>`;
       }).join("");
@@ -1575,7 +941,6 @@
         await fetchDavs();
       } catch (err) { toast(err.message, "err"); }
     }
-
     async function toggleDefaultDav(name) {
       const set = new Set(state.defaultDavs);
       if (set.has(name)) set.delete(name); else set.add(name);
@@ -1585,7 +950,6 @@
         await fetchDavs();
       } catch (err) { toast(err.message, "err"); }
     }
-
     async function testOneDav(name) {
       toast(`正在测试 ${name} ...`);
       try {
@@ -1595,7 +959,6 @@
         else toast(`[FAIL] ${name}: ${r.error}`, "err");
       } catch (err) { toast(err.message, "err"); }
     }
-
     async function testAllDavs() {
       toast("正在批量测试所有 WebDAV 节点...");
       try {
@@ -1606,38 +969,37 @@
       } catch (err) { toast(err.message, "err"); }
     }
 
-    // Jobs & Live Log Streaming
     async function fetchJobs() {
       const d = await api("/api/jobs");
       state.jobs = d.jobs || [];
       const box = document.getElementById("jobsContainer");
       if (!state.jobs.length) {
-        box.innerHTML = `<div class="glass panel" style="color:var(--text-soft);text-align:center;">暂无同步任务记录，去“新建同步”发起一个任务吧。</div>`;
+        box.innerHTML = `<div class="lg-surface panel" style="color:var(--muted-foreground);text-align:center;">暂无同步任务记录，去“新建同步”发起一个任务吧。</div>`;
         return;
       }
       if (!state.selectedJob) state.selectedJob = state.jobs[0].job_name;
       box.innerHTML = state.jobs.map(j => {
         const sel = state.selectedJob === j.job_name;
-        return `<div class="glass job-card ${sel ? "selected" : ""}" onclick="selectJob('${escapeHtml(j.job_name)}')">
+        return `<div class="lg-surface job-card ${sel ? "selected" : ""}" onclick="selectJob('${escapeHtml(j.job_name)}')">
           <div class="job-top">
             <div class="job-name">
-              <span class="badge kind">${escapeHtml((j.kind || "hf").toUpperCase())}</span>
+              <span class="lg-badge kind">${escapeHtml((j.kind || "hf").toUpperCase())}</span>
               <span>${escapeHtml(j.job_name)}</span>
             </div>
             ${j.running
-              ? `<span class="badge running"><span class="pulse-dot"></span>RUNNING · PID ${j.pid}</span>`
-              : `<span class="badge done">已完成 / 已停止</span>`}
+              ? `<span class="lg-badge running"><span class="pulse-dot"></span>RUNNING · PID ${j.pid}</span>`
+              : `<span class="lg-badge done">已完成 / 已停止</span>`}
           </div>
           <div class="job-meta">
-            <span>源: <strong style="color:var(--text);">${escapeHtml(j.repo_id || "-")}</strong></span>
+            <span>源: <strong style="color:var(--foreground);">${escapeHtml(j.repo_id || "-")}</strong></span>
             <span>目标: <span class="mono">${escapeHtml(j.remote_dir || "-")}</span></span>
             <span>启动: ${escapeHtml(j.started_at || "-")}</span>
           </div>
           <div class="job-lastlog mono">${escapeHtml(j.last_log || "(等待日志...)")}</div>
           <div class="job-actions" onclick="event.stopPropagation()">
-            ${j.running ? `<button class="glass-btn sm danger" onclick="stopJob('${escapeHtml(j.job_name)}')">停止任务</button>` : ""}
-            <button class="glass-btn sm" onclick="selectJob('${escapeHtml(j.job_name)}')">查看日志</button>
-            ${!j.running ? `<button class="glass-btn sm danger" onclick="deleteJob('${escapeHtml(j.job_name)}')">清除记录</button>` : ""}
+            ${j.running ? `<button type="button" class="lg-btn sm danger" onclick="stopJob('${escapeHtml(j.job_name)}')">停止任务</button>` : ""}
+            <button type="button" class="lg-btn sm" onclick="selectJob('${escapeHtml(j.job_name)}')">查看日志</button>
+            ${!j.running ? `<button type="button" class="lg-btn sm danger" onclick="deleteJob('${escapeHtml(j.job_name)}')">清除记录</button>` : ""}
           </div>
         </div>`;
       }).join("");
@@ -1649,7 +1011,6 @@
       document.getElementById("logTitle").textContent = `实时日志 · ${name}`;
       fetchJobs();
     }
-
     async function fetchSelectedLog(forceScroll) {
       if (!state.selectedJob) return;
       try {
@@ -1662,7 +1023,9 @@
         if (forceScroll || nearBottom) pre.scrollTop = pre.scrollHeight;
       } catch (_) {}
     }
-
+    function copyCurrentLog(btn) {
+      LG.copyText(document.getElementById("logBox").textContent, btn, "已复制日志内容");
+    }
     async function stopJob(name) {
       try {
         await api(`/api/jobs/${encodeURIComponent(name)}/stop`, { method: "POST" });
@@ -1670,7 +1033,6 @@
         setTimeout(refreshAll, 800);
       } catch (err) { toast(err.message, "err"); }
     }
-
     async function deleteJob(name) {
       try {
         await api(`/api/jobs/${encodeURIComponent(name)}`, { method: "DELETE" });
@@ -1680,20 +1042,19 @@
       } catch (err) { toast(err.message, "err"); }
     }
 
-    // Config load & save
     async function fetchConfig() {
       const cfg = await api("/api/config");
       state.config = cfg;
       const bt = cfg.bt || {};
-      document.getElementById("cfgBtEngine").value = bt.engine || "bitcomet";
-      document.getElementById("btEngine").value = bt.engine || "bitcomet";
+      LG.setSelectValue("cfgBtEngine", bt.engine || "bitcomet");
+      LG.setSelectValue("btEngine", bt.engine || "bitcomet");
       document.getElementById("cfgBcUrl").value = bt.bitcomet_url || "";
       document.getElementById("cfgBcUser").value = bt.bitcomet_user || "admin";
       document.getElementById("cfgBcPass").value = "";
-      document.getElementById("cfgBtIface").value = bt.interface || "";
-      document.getElementById("cfgBtIpMode").value = bt.ip_mode || "dual";
+      LG.setSelectValue("cfgBtIface", bt.interface || "");
+      LG.setSelectValue("cfgBtIpMode", bt.ip_mode || "dual");
       document.getElementById("cfgBtProxy").value = bt.proxy || "";
-      document.getElementById("cfgBtTracker").value = bt.tracker_preset || "best";
+      LG.setSelectValue("cfgBtTracker", bt.tracker_preset || "best");
       document.getElementById("cfgHfEndpoint").value = cfg.hf_endpoint || "https://huggingface.co";
       document.getElementById("cfgHfToken").value = "";
       document.getElementById("cfgAriaX").value = cfg.aria2_connections || 16;
@@ -1732,13 +1093,13 @@
     });
 
     async function refreshTrackers() {
-      toast("正在从 trackerslist.com 拉取最新 Tracker...");
+      toast("正在拉取 trackerslist.com 并同步写入 BitComet...");
       try {
         const d = await api("/api/bt/trackers/refresh", { method: "POST", body: JSON.stringify({}) });
-        toast(`刷新成功，已缓存 ${d.count} 个 Tracker (${d.preset})`);
+        const extra = d.bitcomet_synced ? `，已实时写入 BitComet (${d.bitcomet_synced} 条)` : "（下次启动 BitComet 时将自动写入）";
+        toast(`已更新 ${d.count} 个 Tracker (${d.preset})${extra}`);
       } catch (err) { toast(err.message, "err"); }
     }
-
     async function restoreFirewall() {
       try {
         const d = await api("/api/bt/restore", { method: "POST" });
@@ -1746,10 +1107,9 @@
       } catch (err) { toast(err.message, "err"); }
     }
 
-    // Task Submit Handlers
     function switchToJobs(jobName) {
       state.selectedJob = jobName;
-      document.querySelector('#mainTabs .glass-tab[data-view="jobs"]').click();
+      document.querySelector('#mainTabs .lg-tab[data-view="jobs"]').click();
       setTimeout(() => refreshAll(), 400);
     }
 
@@ -1799,7 +1159,6 @@
       } catch (err) { toast(err.message, "err"); }
     });
 
-    // .torrent file drag & drop
     const drop = document.getElementById("torrentDrop");
     const fileInp = document.getElementById("torrentFileInput");
     drop.addEventListener("click", () => fileInp.click());
@@ -1860,20 +1219,17 @@
       setTimeout(() => icon.classList.remove("spin"), 350);
     }
 
-    // Bootstrap session check
     (async () => {
       try {
-        await api("/api/auth/me");
+        const me = await api("/api/auth/me");
+        document.getElementById("currentUserLabel").textContent = me.username || "admin";
         hideLogin();
         await refreshAll();
-        requestAnimationFrame(() => {
-          moveThumb("mainTabs", "mainTabsThumb");
-          moveThumb("srcTabs", "srcTabsThumb");
-        });
+        if (syncMainTabs) syncMainTabs();
+        if (syncSrcTabs) syncSrcTabs();
       } catch (_) {
         showLogin();
       }
-      // Auto-poll overview + live logs every 3s when authenticated
       setInterval(() => {
         if (!document.getElementById("loginOverlay").classList.contains("open")) {
           fetchOverview().catch(() => {});

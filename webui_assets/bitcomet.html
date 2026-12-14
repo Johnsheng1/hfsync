@@ -2,7 +2,10 @@
 <html lang="zh-CN" data-theme="aurora">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#08090a" />
   <title>BitComet 临时反代入口 — hfsync</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,7 +15,7 @@
     body {
       display: grid;
       place-items: center;
-      padding: 28px 16px;
+      padding: calc(20px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
     }
     .card {
       position: relative;
@@ -72,6 +75,20 @@
     .actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .full-tabs { display: flex; width: 100%; }
     .full-tabs .lg-tab { flex: 1; padding: 8px 6px; font-size: 12.5px; }
+
+    @media (max-width: 600px) {
+      .card { padding: 20px 16px; border-radius: 24px; }
+      .hero { gap: 12px; margin-bottom: 18px; }
+      .comet-icon { width: 44px; height: 44px; border-radius: 14px; }
+      .hero h1 { font-size: 18px; }
+      .hero p { font-size: 12.5px; }
+      .sub-box { padding: 14px; border-radius: 18px; }
+      .cred-row { flex-direction: column; align-items: stretch; gap: 8px; }
+      .cred-row > div:last-child, .cred-row > button { align-self: flex-end; }
+      .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+      .actions a.primary { grid-column: 1 / -1; }
+      .full-tabs .lg-tab { font-size: 11.5px; padding: 8px 3px; }
+    }
   </style>
 </head>
 <body>

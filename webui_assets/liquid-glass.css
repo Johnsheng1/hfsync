@@ -786,3 +786,68 @@ html[data-theme="light"] .lg-switch-row { background: rgba(15, 23, 42, 0.03); }
 }
 .lg-toast.ok  { border-color: rgba(52, 211, 153, 0.5); }
 .lg-toast.err { border-color: rgba(251, 113, 133, 0.56); }
+
+/* --------------------------------------------------------------------------
+ * Mobile Adaptation (iOS / Android Liquid Glass Touch Ergonomics)
+ * -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom on form focus (requires >= 16px) */
+  .lg-input, .lg-textarea, .lg-select-trigger {
+    font-size: 16px;
+    padding: 12px 14px;
+    min-height: 46px;
+  }
+
+  .lg-btn {
+    min-height: 42px;
+    padding: 10px 16px;
+  }
+  .lg-btn.sm {
+    min-height: 36px;
+    padding: 7px 12px;
+  }
+
+  /* Touch-friendly floating GlassSelect & DropdownMenu popovers */
+  .lg-menu-popover {
+    max-width: calc(100vw - 24px);
+    max-height: min(56dvh, 340px);
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    border-radius: 22px;
+  }
+  .lg-menu-item {
+    padding: 12px 14px;
+    font-size: 14.5px;
+    min-height: 44px;
+  }
+
+  /* Dialogs: scrollable within viewport so soft keyboard never hides submit */
+  .lg-overlay {
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    align-items: end;
+  }
+  .lg-dialog {
+    max-width: 100%;
+    max-height: 88dvh;
+    overflow-y: auto;
+    padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
+    border-radius: 26px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Move stacked toasts to top-center so they never overlap the bottom dock */
+  .lg-toast-stack {
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lg-toast {
+    border-radius: 16px;
+    padding: 12px 15px;
+    font-size: 13.5px;
+  }
+}

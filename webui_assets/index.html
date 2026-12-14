@@ -2,7 +2,10 @@
 <html lang="zh-CN" data-theme="aurora">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#08090a" />
   <title>hfsync — Liquid Glass Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -159,7 +162,13 @@
       background: rgba(4, 7, 14, 0.72); border: 1px solid var(--border);
       color: #dbeafe; font-size: 12px; line-height: 1.58;
       white-space: pre-wrap; word-break: break-all;
+      -webkit-overflow-scrolling: touch;
     }
+    .log-sheet-backdrop { display: none; }
+    .log-close-mobile { display: none; }
+    .log-grabber { display: none; }
+    .tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
+    .mobile-only-inline { display: none; }
 
     .dav-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
     .dav-card { padding: 20px; border-radius: 22px; display: flex; flex-direction: column; gap: 10px; }
@@ -167,10 +176,114 @@
     @media (max-width: 900px) {
       .telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .jobs-layout, .form-grid { grid-template-columns: 1fr; }
+
+      /* Slide-up Liquid Glass Log Sheet on tablet/mobile */
+      .log-sheet-backdrop.open {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 54;
+        background: rgba(4, 6, 12, 0.54);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+      }
+      .log-panel {
+        position: fixed;
+        left: 10px;
+        right: 10px;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        top: auto;
+        z-index: 55;
+        padding: 14px 16px 16px;
+        border-radius: 26px;
+        transform: translateY(115%);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.36s var(--lg-ease-spring), opacity 0.24s ease;
+      }
+      .log-panel.sheet-open {
+        transform: translateY(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .log-grabber {
+        display: block;
+        width: 38px;
+        height: 4px;
+        border-radius: 99px;
+        background: var(--border-strong);
+        margin: 0 auto 12px;
+      }
+      .log-close-mobile { display: inline-flex; }
+      .log-box { height: min(62dvh, 460px); font-size: 11.5px; }
     }
-    @media (max-width: 560px) {
-      .telemetry-grid { grid-template-columns: 1fr; }
-      .lg-tab { padding: 7px 12px; font-size: 12.5px; }
+
+    @media (max-width: 768px) {
+      .shell {
+        padding: calc(14px + env(safe-area-inset-top)) 14px calc(104px + env(safe-area-inset-bottom));
+      }
+      .topbar { margin-bottom: 14px; gap: 10px; }
+      .brand-icon { width: 38px; height: 38px; border-radius: 13px; }
+      .brand h1 { font-size: 17px; }
+      .brand p { display: none; }
+      .hide-sm { display: none !important; }
+      .mobile-only-inline { display: inline !important; }
+      .top-actions { gap: 7px; }
+      .top-actions .lg-btn { padding: 8px 12px; font-size: 12.5px; min-height: 38px; }
+
+      /* Compact 2x2 Dashboard Telemetry */
+      .telemetry-grid { gap: 10px; margin-bottom: 14px; }
+      .stat-card { padding: 13px 14px; border-radius: 18px; }
+      .stat-label { font-size: 11px; margin-bottom: 5px; gap: 4px; }
+      .stat-value { font-size: 18px !important; }
+      .stat-sub { font-size: 11px; margin-top: 5px; line-height: 1.35; }
+      .lg-badge { padding: 2px 7px; font-size: 10.5px; }
+
+      /* Floating iOS 26 Liquid Glass Bottom Tab Dock */
+      .nav-row { margin-bottom: 0; }
+      #mainTabs {
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        z-index: 45;
+        display: flex;
+        width: auto;
+        padding: 5px;
+        background: var(--glass-popover-bg);
+        box-shadow: var(--glass-shadow-pop);
+      }
+      #mainTabs .lg-tab {
+        flex: 1;
+        flex-direction: column;
+        gap: 3px;
+        padding: 8px 4px;
+        font-size: 11px;
+        min-height: 52px;
+      }
+      #mainTabs .lg-tab-badge {
+        position: absolute;
+        top: 5px;
+        right: 14%;
+        padding: 0 5px;
+        font-size: 10px;
+      }
+
+      /* Mobile Panel & Forms */
+      .panel { padding: 18px 15px; border-radius: 22px; }
+      .panel-header { margin-bottom: 16px; gap: 10px; }
+      .panel-title { font-size: 16px; }
+      .panel-desc { font-size: 12px; }
+      #srcTabs { width: 100%; display: flex; }
+      #srcTabs .lg-tab { flex: 1; padding: 8px 8px; font-size: 12.5px; }
+      .policy-banner { font-size: 12px; padding: 10px 13px; margin-bottom: 14px; }
+      .dav-chip { padding: 8px 12px; font-size: 12.5px; }
+      .dav-grid { grid-template-columns: 1fr; gap: 12px; }
+      .dav-card { padding: 16px; }
+      .job-card { padding: 14px 15px; }
+      .job-actions { flex-wrap: wrap; }
+      .submit-row { flex-direction: column; align-items: stretch !important; }
+      .submit-row .lg-btn.primary { width: 100%; }
     }
   </style>
 </head>
@@ -276,22 +389,23 @@
       <div class="top-actions">
         <a class="lg-btn" href="/bitcomet" title="打开临时 BitComet 反代跳转页">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-          BitComet 反代 ↗
+          <span class="hide-sm">BitComet 反代 ↗</span>
+          <span class="mobile-only-inline">BT反代</span>
         </a>
         <!-- Liquid Glass DropdownMenu for Theme Selection (/docs/dropdown-menu) -->
         <button type="button" class="lg-btn" id="themeMenuBtn" aria-haspopup="menu" aria-expanded="false">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
-          <span id="themeLabel">Aurora Dark</span>
+          <span class="hide-sm" id="themeLabel">Aurora Dark</span>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        <button type="button" class="lg-btn" onclick="refreshAll()">
+        <button type="button" class="lg-btn" onclick="refreshAll()" aria-label="刷新">
           <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-          刷新
+          <span class="hide-sm">刷新</span>
         </button>
         <!-- Quick Account DropdownMenu -->
         <button type="button" class="lg-btn" id="accountMenuBtn" aria-haspopup="menu" aria-expanded="false">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
-          <span id="currentUserLabel">admin</span>
+          <span class="hide-sm" id="currentUserLabel">admin</span>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </div>
@@ -322,14 +436,31 @@
       </div>
     </section>
 
-    <!-- Sliding Liquid Glass Main Navigation (/docs/tabs) -->
+    <!-- Sliding Liquid Glass Main Navigation (Floating Bottom Dock on Mobile!) -->
     <div class="nav-row">
       <div class="lg-tabs" id="mainTabs" role="tablist">
         <div class="lg-tabs-thumb"></div>
-        <button type="button" class="lg-tab active" data-view="transfer">新建同步</button>
-        <button type="button" class="lg-tab" data-view="jobs">后台任务 <span class="lg-tab-badge" id="navJobsCount">0</span></button>
-        <button type="button" class="lg-tab" data-view="webdav">WebDAV 节点</button>
-        <button type="button" class="lg-tab" data-view="settings">BT 与系统设置</button>
+        <button type="button" class="lg-tab active" data-view="transfer">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="hide-sm">新建同步</span>
+          <span class="mobile-only-inline">同步</span>
+        </button>
+        <button type="button" class="lg-tab" data-view="jobs">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg>
+          <span class="hide-sm">后台任务</span>
+          <span class="mobile-only-inline">任务</span>
+          <span class="lg-tab-badge" id="navJobsCount">0</span>
+        </button>
+        <button type="button" class="lg-tab" data-view="webdav">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+          <span class="hide-sm">WebDAV 节点</span>
+          <span class="mobile-only-inline">节点</span>
+        </button>
+        <button type="button" class="lg-tab" data-view="settings">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="hide-sm">BT 与系统设置</span>
+          <span class="mobile-only-inline">设置</span>
+        </button>
       </div>
     </div>
 
@@ -399,7 +530,7 @@
               <input class="lg-input mono" id="hfRemoteDir" placeholder="留空自动按节点 remote_base 拼接" />
             </div>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:20px;">
+          <div class="submit-row" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:20px;">
             <label class="lg-checkbox">
               <input type="checkbox" id="hfOverwrite" />
               <span class="lg-checkbox-box"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>
@@ -443,7 +574,7 @@
               </div>
             </div>
           </div>
-          <div style="display:flex;justify-content:flex-end;margin-top:20px;">
+          <div class="submit-row" style="display:flex;justify-content:flex-end;margin-top:20px;">
             <button type="submit" class="lg-btn primary lg">启动 HTTP 多线程后台同步</button>
           </div>
         </form>
@@ -499,7 +630,7 @@
               <input class="lg-input mono" id="btInclude" placeholder="如 *.mp4, *.mkv（留空全部）" />
             </div>
           </div>
-          <div style="display:flex;justify-content:flex-end;margin-top:20px;">
+          <div class="submit-row" style="display:flex;justify-content:flex-end;margin-top:20px;">
             <button type="submit" class="lg-btn primary lg">启动 BT 后台下载并自动上传</button>
           </div>
         </form>
@@ -510,15 +641,18 @@
     <section id="view-jobs" class="glass-view">
       <div class="jobs-layout">
         <div class="job-list" id="jobsContainer"></div>
-        <div class="lg-surface log-panel">
+        <div class="log-sheet-backdrop" id="logBackdrop" onclick="closeLogSheet()"></div>
+        <div class="lg-surface log-panel" id="logPanel">
+          <div class="log-grabber"></div>
           <div class="panel-header" style="margin-bottom:12px;">
-            <div>
-              <div class="panel-title" style="font-size:15px;" id="logTitle">实时日志</div>
-              <div class="panel-desc" id="logSub">点击左侧任务查看实时输出（每 3 秒自动刷新）</div>
+            <div style="min-width:0;flex:1;">
+              <div class="panel-title" style="font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="logTitle">实时日志</div>
+              <div class="panel-desc" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="logSub">点击任务查看实时输出（每 3 秒自动刷新）</div>
             </div>
-            <div style="display:flex;gap:8px;">
-              <button type="button" class="lg-btn sm" onclick="copyCurrentLog(this)">复制日志</button>
+            <div style="display:flex;gap:7px;flex-shrink:0;">
+              <button type="button" class="lg-btn sm" onclick="copyCurrentLog(this)">复制</button>
               <button type="button" class="lg-btn sm" onclick="fetchSelectedLog(true)">刷新</button>
+              <button type="button" class="lg-btn sm log-close-mobile" onclick="closeLogSheet()">关闭</button>
             </div>
           </div>
           <pre class="log-box mono" id="logBox">请选择一个任务查看日志...</pre>
@@ -634,7 +768,7 @@
               </div>
             </div>
           </div>
-          <div style="display:flex;justify-content:flex-end;margin-top:22px;">
+          <div class="submit-row" style="display:flex;justify-content:flex-end;margin-top:22px;">
             <button type="submit" class="lg-btn primary lg">保存全部配置</button>
           </div>
         </form>
@@ -706,6 +840,7 @@
     let syncSrcTabs = null;
     const syncMainTabs = LG.initTabs("mainTabs", (btn) => {
       const view = btn.dataset.view;
+      closeLogSheet();
       document.querySelectorAll(".glass-view").forEach(v => v.classList.remove("active"));
       document.getElementById(`view-${view}`).classList.add("active");
       if (view === "transfer" && syncSrcTabs) syncSrcTabs();
@@ -1006,10 +1141,23 @@
       fetchSelectedLog(false);
     }
 
+    function openLogSheet() {
+      if (window.innerWidth <= 900) {
+        document.getElementById("logPanel").classList.add("sheet-open");
+        document.getElementById("logBackdrop").classList.add("open");
+      }
+    }
+    function closeLogSheet() {
+      document.getElementById("logPanel").classList.remove("sheet-open");
+      document.getElementById("logBackdrop").classList.remove("open");
+    }
+
     function selectJob(name) {
       state.selectedJob = name;
       document.getElementById("logTitle").textContent = `实时日志 · ${name}`;
+      openLogSheet();
       fetchJobs();
+      fetchSelectedLog(true);
     }
     async function fetchSelectedLog(forceScroll) {
       if (!state.selectedJob) return;

@@ -197,6 +197,7 @@
     });
     requestAnimationFrame(() => moveTabThumb(container, thumb, false));
     window.addEventListener("resize", () => moveTabThumb(container, thumb, false));
+    window.addEventListener("orientationchange", () => setTimeout(() => moveTabThumb(container, thumb, false), 120));
     return () => requestAnimationFrame(() => moveTabThumb(container, thumb, false));
   }
 
@@ -273,18 +274,21 @@
     popover.appendChild(inner);
     document.body.appendChild(popover);
 
-    // Position smartly (flip upward if near bottom edge)
+    // Position smartly (flip upward if near bottom edge, always clamp to viewport)
     const tRect = trigger.getBoundingClientRect();
-    const width = Math.max(minWidth, tRect.width);
+    const maxAllowedW = window.innerWidth - 24;
+    const width = Math.min(maxAllowedW, Math.max(minWidth, tRect.width));
     popover.style.width = `${width}px`;
     const pRect = popover.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - tRect.bottom - 12;
-    const spaceAbove = tRect.top - 12;
+    const spaceBelow = window.innerHeight - tRect.bottom - 16;
+    const spaceAbove = tRect.top - 16;
     let top = tRect.bottom + 8;
     let placement = "bottom";
     if (spaceBelow < pRect.height && spaceAbove > spaceBelow) {
       top = Math.max(12, tRect.top - pRect.height - 8);
       placement = "top";
+    } else if (top + pRect.height > window.innerHeight - 12) {
+      top = Math.max(12, window.innerHeight - pRect.height - 12);
     }
     let left = align === "right" ? tRect.right - width : tRect.left;
     left = Math.max(12, Math.min(window.innerWidth - width - 12, left));

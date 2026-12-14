@@ -39,7 +39,13 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import hfsync
-from bitcomet_client import BitCometClient, find_free_port
+from bitcomet_client import (
+    BitCometClient,
+    clear_runtime,
+    find_free_port,
+    read_active_runtime,
+    write_runtime,
+)
 from bt_egress_guard import restore_bt_firewall
 from trackers import fetch_trackers
 from webdav_client import WebDAVClient
@@ -344,9 +350,11 @@ class BitCometProxyManager:
         self._target_url = ""
         self._expires_at = 0.0
         self._app_version = ""
+        self._synced_trackers = 0
         if self._proc is not None:
             proc = self._proc
             self._proc = None
+            clear_runtime(expected_pid=proc.pid)
             if proc.poll() is None:
                 proc.terminate()
                 try:
@@ -360,18 +368,50 @@ class BitCometProxyManager:
         ext_url = str(bt.get("bitcomet_url") or "").strip()
         with self._lock:
             self._check_alive_locked()
-            rem = max(0, int(self._expires_at - time.time())) if (self._active and self._expires_at) else 0
+            if self._active:
+                rem = max(0, int(self._expires_at - time.time())) if self._expires_at else 0
+                return {
+                    "active": True,
+                    "mode": self._mode,
+                    "target_url": self._target_url,
+                    "username": self._username,
+                    "password": self._password,
+                    "app_version": self._app_version,
+                    "synced_trackers": self._synced_trackers,
+                    "pid": self._proc.pid if self._proc is not None else None,
+                    "expires_at": self._expires_at,
+                    "remaining_seconds": rem,
+                    "external_configured": bool(ext_url),
+                    "bitcometd_installed": bool(shutil.which("bitcometd") or shutil.which("BitComet")),
+                }
+            # Auto-attach to an already-running background BT job's bitcometd!
+            rt = read_active_runtime()
+            if rt and rt.get("url"):
+                return {
+                    "active": True,
+                    "mode": "attached",
+                    "target_url": str(rt["url"]),
+                    "username": str(rt.get("username") or "admin"),
+                    "password": str(rt.get("password") or ""),
+                    "app_version": str(rt.get("app_version") or ""),
+                    "synced_trackers": int(rt.get("synced_trackers") or 0),
+                    "pid": rt.get("pid"),
+                    "expires_at": 0,
+                    "remaining_seconds": 0,
+                    "external_configured": bool(ext_url),
+                    "bitcometd_installed": True,
+                }
             return {
-                "active": self._active,
+                "active": False,
                 "mode": self._mode,
-                "target_url": self._target_url if self._active else "",
-                "username": self._username if self._active else "",
-                "password": self._password if self._active else "",
-                "app_version": self._app_version,
-                "synced_trackers": self._synced_trackers if self._active else 0,
-                "pid": self._proc.pid if (self._active and self._proc is not None) else None,
-                "expires_at": self._expires_at if self._active else 0,
-                "remaining_seconds": rem,
+                "target_url": "",
+                "username": "",
+                "password": "",
+                "app_version": "",
+                "synced_trackers": 0,
+                "pid": None,
+                "expires_at": 0,
+                "remaining_seconds": 0,
                 "external_configured": bool(ext_url),
                 "bitcometd_installed": bool(shutil.which("bitcometd") or shutil.which("BitComet")),
             }
@@ -393,6 +433,24 @@ class BitCometProxyManager:
                 if ttl_minutes >= 0:
                     self._schedule_expiry_locked(ttl_minutes * 60)
                 return self._status_snapshot_locked(bool(ext_url))
+
+            # If a background BT task already spawned bitcometd, attach to it instead of duplicating!
+            if mode != "external":
+                rt = read_active_runtime()
+                if rt and rt.get("url"):
+                    return {
+                        "active": True,
+                        "mode": "attached",
+                        "target_url": str(rt["url"]),
+                        "username": str(rt.get("username") or "admin"),
+                        "password": str(rt.get("password") or ""),
+                        "app_version": str(rt.get("app_version") or ""),
+                        "synced_trackers": int(rt.get("synced_trackers") or 0),
+                        "pid": rt.get("pid"),
+                        "expires_at": 0,
+                        "remaining_seconds": 0,
+                        "external_configured": bool(ext_url),
+                    }
 
             if mode == "external" and ext_url:
                 target_url = ext_url
@@ -465,6 +523,20 @@ class BitCometProxyManager:
             self._synced_trackers = synced_count
             self._proc = proc
             self._schedule_expiry_locked(max(0, int(ttl_minutes)) * 60)
+            if proc is not None:
+                write_runtime(
+                    {
+                        "url": target_url,
+                        "port": int(target_url.rsplit(":", 1)[-1]),
+                        "username": u,
+                        "password": p,
+                        "pid": proc.pid,
+                        "owner": "bc_proxy",
+                        "app_version": app_ver,
+                        "synced_trackers": synced_count,
+                        "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    }
+                )
             logger.info(
                 "[bc-proxy] Started temporary BitComet reverse proxy (%s -> %s, ttl=%sm)",
                 mode,
@@ -508,19 +580,31 @@ class BitCometProxyManager:
     def sync_trackers_now(self, trackers: List[str], update_url: str) -> int:
         with self._lock:
             self._check_alive_locked()
-            if not self._active:
-                return 0
-            target_url, u, p = self._target_url, self._username, self._password
+            if self._active:
+                target_url, u, p = self._target_url, self._username, self._password
+            else:
+                rt = read_active_runtime()
+                if not rt or not rt.get("url"):
+                    return 0
+                target_url = str(rt["url"])
+                u = str(rt.get("username") or "admin")
+                p = str(rt.get("password") or "")
         client = BitCometClient(base_url=target_url, username=u, password=p, timeout=10)
         count = client.sync_tracker_list(trackers, update_url=update_url)
         with self._lock:
-            self._synced_trackers = count
+            if self._active:
+                self._synced_trackers = count
         return count
 
     def get_upstream(self) -> Optional[str]:
         with self._lock:
             self._check_alive_locked()
-            return self._target_url if self._active else None
+            if self._active:
+                return self._target_url
+            rt = read_active_runtime()
+            if rt and rt.get("url"):
+                return str(rt["url"])
+            return None
 
 
 _BC_PROXY = BitCometProxyManager()
@@ -968,6 +1052,15 @@ def make_handler(auth_disabled: bool = False):
                     return
 
                 if path == "/api/bc-proxy/stop":
+                    st = _BC_PROXY.status()
+                    if st.get("active") and st.get("mode") == "attached":
+                        self._send_json(
+                            {
+                                "error": "当前 BitComet 实例正被后台 BT 下载任务使用中（共享同一实例）；如需停止，请前往「后台任务」停止对应 BT 任务。"
+                            },
+                            status=409,
+                        )
+                        return
                     _BC_PROXY.stop()
                     self._send_json({"ok": True, "active": False})
                     return
@@ -1103,6 +1196,7 @@ def make_handler(auth_disabled: bool = False):
                 if path == "/api/tasks/bt":
                     source = str(body.get("source", "")).strip()
                     torrent_b64 = body.get("torrent_b64")
+                    explicit_name = body.get("name")
                     if torrent_b64:
                         uploads_dir = hfsync.CONFIG_DIR / "uploads"
                         uploads_dir.mkdir(parents=True, exist_ok=True)
@@ -1110,18 +1204,20 @@ def make_handler(auth_disabled: bool = False):
                         saved = uploads_dir / f"{uuid.uuid4().hex[:8]}_{orig}"
                         saved.write_bytes(base64.b64decode(torrent_b64))
                         source = str(saved)
+                        if not explicit_name:
+                            explicit_name = Path(orig).stem
                     if not source:
                         self._send_json({"error": "请填写磁力链接或上传 .torrent 文件"}, status=400)
                         return
-                    proj = hfsync.infer_bt_project_name(source, body.get("name"))
+                    proj = hfsync.infer_bt_project_name(source, explicit_name)
                     argv = ["bt", "pull", source]
                     davs = body.get("davs") or []
                     if davs:
                         argv.extend(["-d", ",".join(davs)])
                     if body.get("bt_engine"):
                         argv.extend(["--bt-engine", body["bt_engine"]])
-                    if body.get("name"):
-                        argv.extend(["--name", body["name"]])
+                    if explicit_name:
+                        argv.extend(["--name", explicit_name])
                     if body.get("bt_interface"):
                         argv.extend(["--bt-interface", body["bt_interface"]])
                     if body.get("ip_mode"):

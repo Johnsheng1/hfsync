@@ -185,8 +185,8 @@
           打开 BitComet WebUI ↗
         </a>
         <button type="button" class="lg-btn" onclick="syncTrackersNow(this)">同步 Trackers</button>
-        <button type="button" class="lg-btn" onclick="extendProxy()">+30 分钟</button>
-        <button type="button" class="lg-btn danger" onclick="stopProxy()">关闭反代</button>
+        <button type="button" class="lg-btn" id="extendBtn" onclick="extendProxy()">+30 分钟</button>
+        <button type="button" class="lg-btn danger" id="stopBtn" onclick="stopProxy()">关闭反代</button>
       </div>
     </div>
   </main>
@@ -272,13 +272,22 @@
           document.getElementById("revealBtn").textContent = "显示";
           document.getElementById("proxyUrlText").textContent = `${location.origin}/webui/`;
           document.getElementById("bcMetaInfo").textContent =
-            `BitComet ${d.app_version || ""} · ${d.mode === "managed" ? `临时托管 PID ${d.pid}` : "外部实例"}`;
+            d.mode === "attached"
+              ? `BitComet ${d.app_version || ""} · 已自动接管后台下载实例 (PID ${d.pid})，进度实时同步`
+              : `BitComet ${d.app_version || ""} · ${d.mode === "managed" ? `临时托管 PID ${d.pid}` : "外部实例"}`;
           document.getElementById("trackerSyncBadge").textContent =
             d.synced_trackers > 0
               ? `✓ 已自动写入 ${d.synced_trackers} 条 TrackersList 到 BitComet`
               : "TrackersList 未启用（可点击同步 Trackers）";
           expiresAt = d.expires_at || 0;
-          updateCountdown();
+          const isAttached = d.mode === "attached";
+          document.getElementById("extendBtn").style.display = isAttached ? "none" : "inline-flex";
+          document.getElementById("stopBtn").style.display = isAttached ? "none" : "inline-flex";
+          if (isAttached) {
+            document.getElementById("ttlCountdown").textContent = "跟随后台 BT 任务运行";
+          } else {
+            updateCountdown();
+          }
         } else {
           badge.className = "lg-badge done";
           dot.style.display = "none";
@@ -355,7 +364,9 @@
 
     async function stopProxy() {
       try {
-        await fetch("/api/bc-proxy/stop", { method: "POST" });
+        const res = await fetch("/api/bc-proxy/stop", { method: "POST" });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || "关闭失败");
         LG.toast("已关闭临时 BitComet 反代并释放内存");
         await loadStatus();
       } catch (err) { LG.toast(err.message, "err"); }

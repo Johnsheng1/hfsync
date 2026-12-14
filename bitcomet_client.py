@@ -19,6 +19,7 @@ import socket
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote
 
@@ -167,6 +168,78 @@ def find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
+
+
+def _runtime_file_path() -> Path:
+    cfg_dir = Path(
+        os.environ.get("HFSYNC_CONFIG_DIR", Path.home() / ".config" / "hfsync")
+    )
+    return cfg_dir / "bitcomet_runtime.json"
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _is_tcp_open(host: str, port: int, timeout: float = 0.8) -> bool:
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def read_active_runtime() -> Optional[Dict[str, Any]]:
+    """Return active shared bitcometd runtime info if its process & port are alive."""
+    rf = _runtime_file_path()
+    if not rf.exists():
+        return None
+    try:
+        data = json.loads(rf.read_text(encoding="utf-8"))
+        pid = int(data.get("pid") or 0)
+        port = int(data.get("port") or 0)
+        if pid and not _is_pid_alive(pid):
+            rf.unlink(missing_ok=True)
+            return None
+        if port and not _is_tcp_open("127.0.0.1", port):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def write_runtime(info: Dict[str, Any]) -> None:
+    """Persist active shared bitcometd runtime descriptor (chmod 600)."""
+    rf = _runtime_file_path()
+    rf.parent.mkdir(parents=True, exist_ok=True)
+    tmp = rf.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, rf)
+
+
+def clear_runtime(expected_pid: Optional[int] = None) -> None:
+    """Remove bitcomet_runtime.json if it matches expected_pid (or unconditionally)."""
+    rf = _runtime_file_path()
+    if not rf.exists():
+        return
+    try:
+        if expected_pid is not None:
+            data = json.loads(rf.read_text(encoding="utf-8"))
+            if int(data.get("pid") or 0) != int(expected_pid):
+                return
+        rf.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 class BitCometClient:

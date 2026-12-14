@@ -29,9 +29,12 @@ except ImportError:  # pragma: no cover
 
 from bitcomet_client import (
     BitCometClient,
+    clear_runtime,
     find_free_port,
     inject_trackers_into_magnet,
     inject_trackers_into_torrent_bytes,
+    read_active_runtime,
+    write_runtime,
 )
 from bt_egress_guard import (
     BTEgressGuard,
@@ -638,6 +641,7 @@ class BTSyncEngine:
             work_dir=save_dir,
         ) as guard:
             try:
+                reused_runtime = None
                 if self.config.bitcomet_url:
                     bc_url = self.config.bitcomet_url
                     bc_user = self.config.bitcomet_user
@@ -645,40 +649,52 @@ class BTSyncEngine:
                     bc_token = self.config.bitcomet_token
                     logger.info("[bitcomet] Connecting to external WebUI at %s", bc_url)
                 else:
-                    if not self.bitcomet_path:
-                        raise RuntimeError(
-                            "未检测到无头 BitComet (`bitcometd`)！\n"
-                            "请安装 BitComet Linux 版（或运行 `sudo bash /opt/hfsync/deploy.sh --with-bitcomet`），\n"
-                            "或使用 `--bitcomet-url http://127.0.0.1:10113` 连接已有 bitcometd，"
-                            "或临时指定 `--bt-engine aria2`。"
+                    reused_runtime = read_active_runtime()
+                    if reused_runtime and reused_runtime.get("url"):
+                        bc_url = str(reused_runtime["url"])
+                        bc_user = str(reused_runtime.get("username") or "admin")
+                        bc_pass = str(reused_runtime.get("password") or "")
+                        bc_token = None
+                        logger.info(
+                            "[bitcomet] Attaching to already-running shared bitcometd at %s (PID %s)",
+                            bc_url,
+                            reused_runtime.get("pid"),
                         )
-                    webui_port = find_free_port()
-                    bc_url = f"http://127.0.0.1:{webui_port}"
-                    bc_user = self.config.bitcomet_user or "hfsync"
-                    bc_pass = self.config.bitcomet_pass or secrets.token_hex(12)
-                    bc_token = None
+                    else:
+                        if not self.bitcomet_path:
+                            raise RuntimeError(
+                                "未检测到无头 BitComet (`bitcometd`)！\n"
+                                "请安装 BitComet Linux 版（或运行 `sudo bash /opt/hfsync/deploy.sh`），\n"
+                                "或使用 `--bitcomet-url http://127.0.0.1:10113` 连接已有 bitcometd，"
+                                "或临时指定 `--bt-engine aria2`。"
+                            )
+                        webui_port = find_free_port()
+                        bc_url = f"http://127.0.0.1:{webui_port}"
+                        bc_user = self.config.bitcomet_user or "admin"
+                        bc_pass = self.config.bitcomet_pass or secrets.token_urlsafe(10)
+                        bc_token = None
 
-                    bc_cmd = [self.bitcomet_path, "--webui_port", str(webui_port), "--non_singleton"]
-                    bc_env = dict(os.environ)
-                    bc_env["BITCOMET_WEBUI_PORT"] = str(webui_port)
-                    bc_env["WEBUI_PORT"] = str(webui_port)
-                    bc_env["BITCOMET_WEBUI_USERNAME"] = bc_user
-                    bc_env["WEBUI_USERNAME"] = bc_user
-                    bc_env["BITCOMET_WEBUI_PASSWORD"] = bc_pass
-                    bc_env["WEBUI_PASSWORD"] = bc_pass
+                        bc_cmd = [self.bitcomet_path, "--webui_port", str(webui_port), "--non_singleton"]
+                        bc_env = dict(os.environ)
+                        bc_env["BITCOMET_WEBUI_PORT"] = str(webui_port)
+                        bc_env["WEBUI_PORT"] = str(webui_port)
+                        bc_env["BITCOMET_WEBUI_USERNAME"] = bc_user
+                        bc_env["WEBUI_USERNAME"] = bc_user
+                        bc_env["BITCOMET_WEBUI_PASSWORD"] = bc_pass
+                        bc_env["WEBUI_PASSWORD"] = bc_pass
 
-                    effective_cmd = guard.wrap_command(bc_cmd)
-                    logger.info(
-                        "[bitcomet] Starting managed headless bitcometd on %s (ip_mode=%s)",
-                        bc_url,
-                        ip_mode,
-                    )
-                    managed_proc = subprocess.Popen(
-                        effective_cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        env=bc_env,
-                    )
+                        effective_cmd = guard.wrap_command(bc_cmd)
+                        logger.info(
+                            "[bitcomet] Starting managed headless bitcometd on %s (ip_mode=%s)",
+                            bc_url,
+                            ip_mode,
+                        )
+                        managed_proc = subprocess.Popen(
+                            effective_cmd,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            env=bc_env,
+                        )
 
                 client = BitCometClient(
                     base_url=bc_url,
@@ -692,6 +708,7 @@ class BTSyncEngine:
                 logger.info("[bitcomet] Connected to BitComet %s", app_ver)
 
                 # Sync trackerslist.com directly into BitComet's native bt_tracker_config
+                synced_trackers_count = 0
                 if self._tracker_list or self.config.tracker_url:
                     sub_url = self.config.tracker_url or (
                         f"https://cf.trackerslist.com/{self.config.tracker_preset}.txt"
@@ -699,13 +716,31 @@ class BTSyncEngine:
                         else ""
                     )
                     try:
-                        synced = client.sync_tracker_list(self._tracker_list, update_url=sub_url)
+                        synced_trackers_count = client.sync_tracker_list(
+                            self._tracker_list, update_url=sub_url
+                        )
                         logger.info(
                             "[bitcomet] Synced %d trackers into BitComet global auto-tracker config.",
-                            synced,
+                            synced_trackers_count,
                         )
                     except Exception as exc:
                         logger.warning("[bitcomet] Could not sync global bt_tracker_config: %s", exc)
+
+                # Publish shared runtime so WebUI (/bitcomet & /webui/) attaches to THIS exact instance!
+                if managed_proc is not None:
+                    write_runtime(
+                        {
+                            "url": bc_url,
+                            "port": int(bc_url.rsplit(":", 1)[-1]),
+                            "username": bc_user,
+                            "password": bc_pass,
+                            "pid": managed_proc.pid,
+                            "owner": "bt_transfer",
+                            "app_version": app_ver,
+                            "synced_trackers": synced_trackers_count,
+                            "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        }
+                    )
 
                 # Register save_dir in BitComet's allowed directories whitelist (prevents 'save_folder invalid')
                 save_dir, added_dir = client.ensure_download_directory(save_dir)
@@ -912,12 +947,27 @@ class BTSyncEngine:
                         client.remove_download_directory(registered_dir)
                     except Exception:
                         pass
-                if managed_proc is not None and managed_proc.poll() is None:
-                    managed_proc.terminate()
-                    try:
-                        managed_proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        managed_proc.kill()
+                if managed_proc is not None:
+                    # Only stop bitcometd if no remaining active BT tasks exist on it
+                    keep_alive = False
+                    if client is not None:
+                        try:
+                            remaining = client.task_list("BT")
+                            if any(
+                                str(t.get("status", "")).lower() in ("running", "downloading", "checking")
+                                for t in remaining
+                            ):
+                                keep_alive = True
+                        except Exception:
+                            pass
+                    if not keep_alive:
+                        clear_runtime(expected_pid=managed_proc.pid)
+                        if managed_proc.poll() is None:
+                            managed_proc.terminate()
+                            try:
+                                managed_proc.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                managed_proc.kill()
                 shutil.rmtree(save_dir, ignore_errors=True)
                 if temp_dir_obj is not None:
                     temp_dir_obj.cleanup()

@@ -21,6 +21,7 @@ import bt_egress_guard
 import bt_transfer
 import hfsync
 import http_transfer
+import webui
 from config import TransferConfig, WebDAVTarget
 from trackers import format_aria2_trackers, normalize_trackers
 from transfer import SyncEngine
@@ -627,6 +628,84 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
         finally:
             bc_srv.shutdown()
             bc_srv.server_close()
+
+    def test_webui_auth_and_rest_api(self) -> None:
+        import requests
+
+        with tempfile.TemporaryDirectory() as td:
+            old_dir, old_file, old_jobs = hfsync.CONFIG_DIR, hfsync.CONFIG_FILE, hfsync.JOBS_DIR
+            try:
+                hfsync.CONFIG_DIR = Path(td)
+                hfsync.CONFIG_FILE = Path(td) / "config.json"
+                hfsync.JOBS_DIR = Path(td) / "jobs"
+                webui.ensure_web_auth(username="admin", password="TestPass!123")
+
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), webui.make_handler(auth_disabled=False))
+                port = srv.server_address[1]
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    base = f"http://127.0.0.1:{port}"
+                    s = requests.Session()
+
+                    # HTML page renders cleanly
+                    r_html = s.get(f"{base}/")
+                    self.assertEqual(r_html.status_code, 200)
+                    self.assertIn("hfsync", r_html.text)
+                    self.assertIn("ambient-orb", r_html.text)
+
+                    # Unauthenticated API returns 401
+                    self.assertEqual(s.get(f"{base}/api/overview").status_code, 401)
+
+                    # Wrong password fails
+                    self.assertEqual(
+                        s.post(f"{base}/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code,
+                        401,
+                    )
+
+                    # Valid login sets HttpOnly cookie
+                    r_login = s.post(
+                        f"{base}/api/auth/login",
+                        json={"username": "admin", "password": "TestPass!123"},
+                    )
+                    self.assertEqual(r_login.status_code, 200)
+                    self.assertIn("hfsync_session", s.cookies)
+
+                    # Overview works
+                    r_ov = s.get(f"{base}/api/overview")
+                    self.assertEqual(r_ov.status_code, 200)
+                    self.assertIn("disk", r_ov.json())
+
+                    # Add + test WebDAV via API
+                    r_add = s.post(
+                        f"{base}/api/davs",
+                        json={
+                            "name": "mockdav",
+                            "url": f"{self.base_url}/dav1",
+                            "remote_base": "/bucket",
+                            "is_default": True,
+                        },
+                    )
+                    self.assertEqual(r_add.status_code, 200)
+                    r_test = s.post(f"{base}/api/davs/test", json={"names": ["mockdav"]})
+                    self.assertEqual(r_test.status_code, 200)
+                    self.assertTrue(r_test.json()["results"][0]["ok"])
+
+                    # Update BT settings
+                    r_cfg = s.post(
+                        f"{base}/api/config",
+                        json={"bt": {"engine": "bitcomet", "ip_mode": "ipv6", "strict_ip": True}},
+                    )
+                    self.assertEqual(r_cfg.status_code, 200)
+                    cfg_after = s.get(f"{base}/api/config").json()
+                    self.assertEqual(cfg_after["bt"]["ip_mode"], "ipv6")
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+            finally:
+                hfsync.CONFIG_DIR = old_dir
+                hfsync.CONFIG_FILE = old_file
+                hfsync.JOBS_DIR = old_jobs
 
 
 if __name__ == "__main__":

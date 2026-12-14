@@ -20,8 +20,10 @@
 - **BT 防 Abuse 出口绑定 + 自动 TrackersList**：
   - 支持指定出口网卡或 IP（如 WireGuard / Cloudflare WARP `wg0` / `warp` / `tun0` 或 IPv6 出口），默认开启 IPv6 与强制协议加密，支持 `--require-egress` 强保护（出口掉线时拒绝启动）；
   - 内置 [trackerslist.com](https://trackerslist.com/#/zh) 自动拉取、镜像回退与 24h 本地缓存。
-- **自动后台运行与任务管理**：
-  - 默认独立会话后台执行，断开 SSH 不中断，支持 `hfsync status` / `logs` / `stop`。
+- **常驻 Liquid Glass WebUI 面板（`hfsync web`）**：
+  - 采用 Apple Liquid Glass 液态玻璃美学（支持 Aurora / Tahoe / Rose / Prism Light 四套光效主题、实时指针高光折射、弹簧滑块导航）；
+  - 浏览器可视化管理多 WebDAV 节点、一键提交 HF / HTTP / BT（支持拖拽上传 `.torrent`）任务、实时查看磁盘余量与流式日志、一键刷新 TrackersList / 恢复防火墙；
+  - 零第三方 Web 框架依赖（纯 Python 标准库，内存占用约 15 MB），内置 PBKDF2-SHA256 密码登录与 `systemd` 一键常驻服务。
 
 ---
 
@@ -138,11 +140,29 @@ hfsync stop [任务名]         # 优雅停止后台任务并自动清理临时�
 
 ---
 
+### 5. 常驻 Liquid Glass WebUI 面板
+
+```bash
+# 临时前台启动 WebUI（默认端口 8765，首次自动生成随机密码）
+hfsync web --port 8765
+
+# 一键安装为 systemd 开机自启常驻服务（推荐）
+sudo hfsync web install-service --port 8765 --user admin --password '你的强密码'
+
+# 随时修改 WebUI 登录密码
+hfsync web password '新密码'
+```
+
+---
+
 ## 项目结构
 
 ```text
 hfsync/
-├── hfsync.py          # 全局统一 CLI（dav / pull / http / bt / wizard / status / logs / stop）
+├── hfsync.py          # 全局统一 CLI（dav / pull / http / bt / web / wizard / status / logs / stop）
+├── webui.py           # 轻量常驻 WebUI 后端服务（PBKDF2 认证 + REST API + systemd 安装器）
+├── webui_assets/
+│   └── index.html     # Liquid Glass 液态玻璃前端面板（零构建、四套光效主题）
 ├── wizard.py          # 交互式初始化配置向导
 ├── deploy.sh          # Linux VPS 一键部署脚本
 ├── install.sh         # 本地快速软链安装脚本

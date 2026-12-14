@@ -134,7 +134,7 @@ deploy_files() {
     $SUDO git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
   fi
 
-  $SUDO chmod +x "$INSTALL_DIR/hfsync.py" "$INSTALL_DIR/main.py" "$INSTALL_DIR/wizard.py" "$INSTALL_DIR/install.sh" "$INSTALL_DIR/deploy.sh"
+  $SUDO chmod +x "$INSTALL_DIR/hfsync.py" "$INSTALL_DIR/main.py" "$INSTALL_DIR/wizard.py" "$INSTALL_DIR/webui.py" "$INSTALL_DIR/install.sh" "$INSTALL_DIR/deploy.sh"
   $SUDO ln -sf "$INSTALL_DIR/hfsync.py" "$BIN_LINK"
   log "已创建全局命令: $BIN_LINK -> $INSTALL_DIR/hfsync.py"
 }

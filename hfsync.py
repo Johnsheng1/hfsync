@@ -1148,6 +1148,40 @@ def cmd_wizard(_args: argparse.Namespace) -> int:
     return wizard.run_wizard()
 
 
+def cmd_web_start(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(APP_DIR))
+    import webui
+
+    return webui.serve_webui(
+        host=args.host,
+        port=args.port,
+        username=args.user,
+        password=args.password,
+        auth_disabled=args.no_auth,
+    )
+
+
+def cmd_web_install_service(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(APP_DIR))
+    import webui
+
+    return webui.install_systemd_service(
+        host=args.host or "0.0.0.0",
+        port=args.port or 8765,
+        username=args.user,
+        password=args.password,
+    )
+
+
+def cmd_web_password(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(APP_DIR))
+    import webui
+
+    web, _ = webui.ensure_web_auth(username=args.user, password=args.password)
+    print(f"已更新 WebUI 登录凭据 (用户: {web['user']})。")
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Argument Parser
 # ---------------------------------------------------------------------------
@@ -1328,6 +1362,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg.add_argument("--temp-dir", default=None)
     p_cfg.set_defaults(func=cmd_config)
 
+    # ---- web (Liquid Glass WebUI) ----
+    p_web = sub.add_parser("web", help="启动或安装常驻 Liquid Glass WebUI 面板")
+    web_sub = p_web.add_subparsers(dest="web_cmd")
+
+    p_web_start = web_sub.add_parser("start", help="前台启动 Liquid Glass WebUI")
+    p_web_start.add_argument("--host", default=None, help="监听地址 (默认: 0.0.0.0)")
+    p_web_start.add_argument("--port", type=int, default=None, help="监听端口 (默认: 8765)")
+    p_web_start.add_argument("--user", default=None, help="设置管理员用户名 (默认: admin)")
+    p_web_start.add_argument("--password", default=None, help="设置管理员密码 (首次留空自动随机生成)")
+    p_web_start.add_argument("--no-auth", action="store_true", help="仅本地调试：跳过登录验证")
+    p_web_start.set_defaults(func=cmd_web_start)
+
+    p_web_svc = web_sub.add_parser("install-service", help="安装并启动 systemd 常驻服务 (hfsync-web.service)")
+    p_web_svc.add_argument("--host", default="0.0.0.0")
+    p_web_svc.add_argument("--port", type=int, default=8765)
+    p_web_svc.add_argument("--user", default=None)
+    p_web_svc.add_argument("--password", default=None)
+    p_web_svc.set_defaults(func=cmd_web_install_service)
+
+    p_web_pw = web_sub.add_parser("password", help="修改 WebUI 登录用户名或密码")
+    p_web_pw.add_argument("password", help="新密码")
+    p_web_pw.add_argument("--user", default=None, help="可选：同时修改用户名")
+    p_web_pw.set_defaults(func=cmd_web_password)
+
     # ---- wizard / init ----
     p_wiz = sub.add_parser(
         "wizard",
@@ -1371,6 +1429,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "dl",
         "dav",
         "bt",
+        "web",
         "config",
         "wizard",
         "init",
@@ -1396,6 +1455,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         and not raw_argv[1].startswith("-")
     ):
         raw_argv = ["bt", "pull"] + raw_argv[1:]
+
+    # Shorthand: `hfsync web` or `hfsync web --port 8765` -> `hfsync web start ...`
+    elif (
+        len(raw_argv) >= 1
+        and raw_argv[0] == "web"
+        and (len(raw_argv) == 1 or raw_argv[1] not in {"start", "install-service", "password", "-h", "--help"})
+    ):
+        raw_argv = ["web", "start"] + raw_argv[1:]
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)

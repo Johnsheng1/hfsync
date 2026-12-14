@@ -19,7 +19,7 @@ import socket
 import subprocess
 import time
 import uuid
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote
 
 import requests
@@ -310,6 +310,7 @@ class BitCometClient:
         torrent_url: str = "",
         torrent_file_b64: str = "",
         save_folder: str = "",
+        start_later: bool = False,
     ) -> Dict[str, Any]:
         if not torrent_url and not torrent_file_b64:
             raise ValueError("torrent_url or torrent_file_b64 is required")
@@ -319,6 +320,7 @@ class BitCometClient:
                 "torrent_url": torrent_url,
                 "torrent_file": torrent_file_b64,
                 "save_folder": save_folder,
+                "start_later": start_later,
             },
         )
 
@@ -350,6 +352,49 @@ class BitCometClient:
         return self.api(
             "/api/config/connection/set", {"connection_config": connection_config}
         )
+
+    def get_directories_config(self) -> Dict[str, Any]:
+        return self.api("/api/config/directories/get", {})
+
+    def add_download_directory(self, dir_path: str) -> Dict[str, Any]:
+        return self.api("/api/config/directories/add", {"dir_path": dir_path})
+
+    def remove_download_directory(self, dir_path: str) -> Dict[str, Any]:
+        return self.api("/api/config/directories/remove", {"dir_path": dir_path})
+
+    def ensure_download_directory(self, dir_path: str) -> Tuple[str, bool]:
+        """Register `dir_path` in BitComet's allowed download directory list.
+
+        Returns (effective_save_folder, added_temporarily). Falls back to
+        BitComet's configured `default_dir` if adding fails.
+        """
+        norm = os.path.abspath(dir_path)
+        try:
+            cfg = self.get_directories_config().get("directories_config") or {}
+            existing = {
+                os.path.abspath(str(d.get("path", "")))
+                for d in (cfg.get("dir_list") or [])
+                if d.get("path")
+            }
+            if norm in existing:
+                return norm, False
+            self.add_download_directory(norm)
+            return norm, True
+        except Exception as exc:
+            logger.warning(
+                "[bitcomet] Could not register directory '%s' (%s); falling back to BitComet default_dir.",
+                norm,
+                exc,
+            )
+            try:
+                cfg = self.get_directories_config().get("directories_config") or {}
+                default_dir = str(cfg.get("default_dir") or "").strip()
+                if default_dir:
+                    os.makedirs(default_dir, exist_ok=True)
+                    return default_dir, False
+            except Exception:
+                pass
+            return norm, False
 
     def get_bt_task_config(self) -> Dict[str, Any]:
         return self.api("/api/config/bt_task/get", {})

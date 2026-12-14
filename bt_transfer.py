@@ -629,6 +629,7 @@ class BTSyncEngine:
         managed_proc: Optional[subprocess.Popen] = None
         task_id: Optional[str] = None
         client: Optional[BitCometClient] = None
+        registered_dir: Optional[str] = None
         ip_mode = self._effective_ip_mode()
 
         with BTEgressGuard(
@@ -705,6 +706,12 @@ class BTSyncEngine:
                         )
                     except Exception as exc:
                         logger.warning("[bitcomet] Could not sync global bt_tracker_config: %s", exc)
+
+                # Register save_dir in BitComet's allowed directories whitelist (prevents 'save_folder invalid')
+                save_dir, added_dir = client.ensure_download_directory(save_dir)
+                if added_dir:
+                    registered_dir = save_dir
+                logger.info("[bitcomet] Using save_folder: %s", save_dir)
 
                 # Snapshot existing task IDs before adding
                 before_ids = {str(t.get("task_id")) for t in client.task_list("BT")}
@@ -900,6 +907,11 @@ class BTSyncEngine:
                         logger.info("[bitcomet] Cleaned up task %s and deleted local files.", task_id)
                     except Exception as exc:
                         logger.warning("[bitcomet] task_delete failed: %s", exc)
+                if client is not None and registered_dir is not None:
+                    try:
+                        client.remove_download_directory(registered_dir)
+                    except Exception:
+                        pass
                 if managed_proc is not None and managed_proc.poll() is None:
                     managed_proc.terminate()
                     try:

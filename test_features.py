@@ -550,12 +550,29 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
 
                 if path == "/api/config/about/get":
                     _reply({"error_code": "OK", "about_info": {"app_version": "2.23.1"}})
+                elif path == "/api/config/directories/get":
+                    _reply(
+                        {
+                            "error_code": "OK",
+                            "directories_config": {
+                                "default_dir": "/tmp",
+                                "dir_list": [{"path": d} for d in bc_state.get("dirs", [])],
+                            },
+                        }
+                    )
+                elif path == "/api/config/directories/add":
+                    bc_state.setdefault("dirs", []).append(body["dir_path"])
+                    _reply({"error_code": "OK"})
+                elif path == "/api/config/directories/remove":
+                    bc_state.setdefault("removed_dirs", []).append(body["dir_path"])
+                    _reply({"error_code": "OK"})
                 elif path == "/api/config/bt_tracker/set":
                     bc_state["bt_tracker_cfg"] = body.get("bt_tracker_config")
                     _reply({"error_code": "ok"})
                 elif path == "/api/config/bt_tracker/update":
                     _reply({"error_code": "ok"})
                 elif path == "/api/task/bt/add":
+                    assert body["save_folder"] in bc_state.get("dirs", []), "save_folder invalid"
                     bc_state["injected_url"] = body.get("torrent_url", "")
                     save_folder = body["save_folder"]
                     # Simulate BitComet finishing download into save_folder/MyRelease/
@@ -630,6 +647,7 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
                     self.assertEqual(self.state.dav_files[f"/{dav}/bc/MyRelease/sub/clip2.bin"], b"BITCOMET-DATA-22")
                 self.assertIn("42", bc_state["stopped"])
                 self.assertIn((["42"], "delete_all"), bc_state["deleted"])
+                self.assertTrue(bc_state.get("removed_dirs"))
                 # Verify downloads folder was deleted cleanly
                 self.assertFalse(os.path.exists(os.path.join(td, "downloads")))
         finally:

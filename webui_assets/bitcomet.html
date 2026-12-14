@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="aurora">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BitComet 临时反代跳转 — hfsync</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #07090e;
+      --text: rgba(255, 255, 255, 0.94);
+      --text-soft: rgba(255, 255, 255, 0.64);
+      --text-muted: rgba(255, 255, 255, 0.42);
+      --glass-fill: rgba(255, 255, 255, 0.072);
+      --glass-fill-strong: rgba(255, 255, 255, 0.13);
+      --glass-pill: rgba(255, 255, 255, 0.2);
+      --glass-border-hi: rgba(255, 255, 255, 0.36);
+      --glass-border-lo: rgba(255, 255, 255, 0.08);
+      --glass-shadow: 0 28px 72px -18px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+      --glass-shadow-sm: 0 10px 28px -8px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      --accent: #68b5ff;
+      --accent-2: #a78bfa;
+      --accent-3: #34d399;
+      --danger: #fb7185;
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --orb1: rgba(56, 139, 253, 0.54);
+      --orb2: rgba(168, 85, 247, 0.46);
+      --orb3: rgba(16, 185, 129, 0.36);
+    }
+    html[data-theme="tahoe"] {
+      --bg: #051120;
+      --orb1: rgba(14, 165, 233, 0.58);
+      --orb2: rgba(59, 130, 246, 0.48);
+      --orb3: rgba(45, 212, 191, 0.38);
+      --accent: #38bdf8;
+    }
+    html[data-theme="rose"] {
+      --bg: #120710;
+      --orb1: rgba(244, 63, 94, 0.48);
+      --orb2: rgba(192, 132, 252, 0.44);
+      --orb3: rgba(251, 146, 60, 0.34);
+      --accent: #f472b6;
+    }
+    html[data-theme="prism"] {
+      --bg: #dce8f8;
+      --text: rgba(14, 19, 30, 0.92);
+      --text-soft: rgba(14, 19, 30, 0.64);
+      --text-muted: rgba(14, 19, 30, 0.45);
+      --glass-fill: rgba(255, 255, 255, 0.46);
+      --glass-fill-strong: rgba(255, 255, 255, 0.72);
+      --glass-pill: rgba(255, 255, 255, 0.88);
+      --glass-border-hi: rgba(255, 255, 255, 0.95);
+      --glass-border-lo: rgba(15, 23, 42, 0.08);
+      --glass-shadow: 0 22px 54px -16px rgba(15, 36, 74, 0.2), inset 0 1.5px 0 #fff;
+      --glass-shadow-sm: 0 8px 22px -8px rgba(15, 36, 74, 0.14), inset 0 1px 0 #fff;
+      --accent: #2563eb;
+      --accent-2: #7c3aed;
+      --accent-3: #059669;
+      --danger: #e11d48;
+      --orb1: rgba(96, 165, 250, 0.65);
+      --orb2: rgba(196, 181, 253, 0.62);
+      --orb3: rgba(110, 231, 183, 0.52);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(90px); }
+    .orb-1 { width: 55vmax; height: 55vmax; top: -18vmax; left: -12vmax; background: radial-gradient(circle, var(--orb1), transparent 68%); animation: drift 20s ease-in-out infinite alternate; }
+    .orb-2 { width: 50vmax; height: 50vmax; bottom: -16vmax; right: -12vmax; background: radial-gradient(circle, var(--orb2), transparent 68%); animation: drift 24s ease-in-out infinite alternate-reverse; }
+    .orb-3 { width: 38vmax; height: 38vmax; top: 30%; left: 36%; background: radial-gradient(circle, var(--orb3), transparent 70%); animation: drift 18s ease-in-out infinite alternate; }
+    .grid-bg {
+      position: absolute; inset: 0;
+      background-image: linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(ellipse at 50% 45%, black 25%, transparent 80%);
+    }
+    @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(5vmax, 4vmax) scale(1.1); } }
+
+    .glass {
+      position: relative;
+      isolation: isolate;
+      background: var(--glass-fill);
+      backdrop-filter: blur(28px) saturate(195%) brightness(1.06);
+      -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.06);
+      border-radius: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: var(--glass-shadow);
+      overflow: hidden;
+    }
+    .glass::before {
+      content: "";
+      position: absolute; inset: 0; border-radius: inherit; padding: 1px;
+      background: linear-gradient(135deg, var(--glass-border-hi), var(--glass-border-lo) 42%, rgba(255,255,255,0.24));
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor; mask-composite: exclude;
+      pointer-events: none; z-index: 2;
+    }
+    .glass::after {
+      content: "";
+      position: absolute; inset: 0; border-radius: inherit;
+      background: radial-gradient(400px circle at var(--mx, 50%) var(--my, 0%), rgba(255,255,255,0.16), transparent 60%);
+      opacity: var(--glare, 0); transition: opacity 0.35s ease;
+      pointer-events: none; z-index: 1;
+    }
+    .glass:hover::after { --glare: 1; }
+    .glass > * { position: relative; z-index: 3; }
+
+    .card {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 560px;
+      padding: 30px;
+      animation: glass-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+    @keyframes glass-in { from { opacity: 0; filter: blur(8px); transform: translateY(10px); } to { opacity: 1; filter: blur(0); transform: translateY(0); } }
+
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 14px; border-radius: 999px;
+      background: var(--glass-fill-strong);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: var(--text); text-decoration: none; font-size: 13px; font-weight: 500;
+      transition: transform 0.2s var(--ease-spring), background 0.2s ease;
+    }
+    .back-link:hover { background: var(--glass-pill); transform: translateY(-1px); }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .badge.on  { background: rgba(52, 211, 153, 0.2); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.38); }
+    .badge.off { background: rgba(148, 163, 184, 0.16); color: var(--text-soft); border: 1px solid rgba(255, 255, 255, 0.16); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+
+    .hero {
+      display: flex; align-items: center; gap: 15px; margin-bottom: 22px;
+    }
+    .comet-icon {
+      width: 52px; height: 52px; border-radius: 17px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, rgba(104,181,255,0.52), rgba(167,139,250,0.48));
+      border: 1px solid rgba(255,255,255,0.45);
+      box-shadow: 0 14px 32px -10px rgba(88, 146, 255, 0.55), inset 0 1px 0 rgba(255,255,255,0.65);
+    }
+    .hero h1 { font-size: 21px; font-weight: 650; letter-spacing: -0.02em; }
+    .hero p  { font-size: 13px; color: var(--text-soft); margin-top: 4px; line-height: 1.45; }
+
+    .sub-box {
+      padding: 18px;
+      border-radius: 20px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      margin-bottom: 18px;
+    }
+    html[data-theme="prism"] .sub-box { background: rgba(255, 255, 255, 0.55); border-color: rgba(15, 23, 42, 0.08); }
+
+    .field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+    .field label { font-size: 12.5px; color: var(--text-soft); font-weight: 500; }
+
+    .seg {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      padding: 5px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    html[data-theme="prism"] .seg { background: rgba(15, 23, 42, 0.06); }
+    .seg button {
+      padding: 8px 6px; border: 0; border-radius: 999px; background: transparent;
+      color: var(--text-soft); font-family: inherit; font-size: 12.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.22s var(--ease-spring);
+    }
+    .seg button.active {
+      background: rgba(255, 255, 255, 0.22);
+      color: var(--text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 12px -4px rgba(0, 0, 0, 0.3);
+    }
+    html[data-theme="prism"] .seg button.active { background: #fff; }
+
+    .glass-input {
+      width: 100%; padding: 10px 14px; border-radius: 14px;
+      background: rgba(0, 0, 0, 0.26); border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text); font-family: inherit; font-size: 13.5px; outline: none;
+    }
+    html[data-theme="prism"] .glass-input { background: rgba(255, 255, 255, 0.8); border-color: rgba(15, 23, 42, 0.12); }
+
+    .cred-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 13px; border-radius: 13px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      margin-bottom: 10px;
+    }
+    .cred-row:last-child { margin-bottom: 0; }
+    .cred-label { font-size: 12px; color: var(--text-muted); }
+    .cred-val { font-size: 14px; font-weight: 600; margin-top: 2px; word-break: break-all; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 20px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: var(--glass-fill-strong);
+      box-shadow: var(--glass-shadow-sm);
+      color: var(--text); font-family: inherit; font-size: 14px; font-weight: 550;
+      cursor: pointer; text-decoration: none;
+      transition: transform 0.22s var(--ease-spring), background 0.22s ease, box-shadow 0.22s ease;
+    }
+    .btn:hover { background: var(--glass-pill); transform: translateY(-1px); }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+    .btn.primary {
+      background: linear-gradient(135deg, rgba(86, 168, 255, 0.62), rgba(139, 92, 246, 0.58));
+      border-color: rgba(185, 224, 255, 0.62); color: #fff;
+      box-shadow: 0 14px 34px -10px rgba(72, 136, 255, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    }
+    .btn.primary:hover {
+      background: linear-gradient(135deg, rgba(102, 180, 255, 0.78), rgba(154, 110, 255, 0.74));
+    }
+    .btn.danger {
+      background: rgba(244, 63, 94, 0.22); border-color: rgba(251, 113, 133, 0.45); color: #ffe4e6;
+    }
+    html[data-theme="prism"] .btn.danger { color: #9f1239; }
+    .btn.sm { padding: 7px 13px; font-size: 12.5px; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .msg { font-size: 13px; margin-top: 12px; min-height: 18px; color: var(--text-soft); }
+    .msg.err { color: var(--danger); }
+    .msg.ok  { color: var(--accent-3); }
+
+    .countdown {
+      font-size: 12.5px; color: var(--text-soft);
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="grid-bg"></div>
+  </div>
+
+  <main class="glass card" id="mainCard">
+    <div class="top-row">
+      <a class="back-link" href="/">← 返回 hfsync 控制台</a>
+      <span class="badge off" id="statusBadge"><span class="dot"></span><span id="statusText">检测中...</span></span>
+    </div>
+
+    <div class="hero">
+      <div class="comet-icon">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      </div>
+      <div>
+        <h1>BitComet 临时反代入口</h1>
+        <p>通过 hfsync 鉴权同源反向代理访问本地无头 <span class="mono">bitcometd</span>，无需公网暴露端口，超时自动关闭并释放 VPS 内存。</p>
+      </div>
+    </div>
+
+    <!-- Unauthenticated hint -->
+    <div id="authNotice" class="sub-box" style="display:none;text-align:center;">
+      <p style="font-size:13.5px;margin-bottom:14px;">请先登录 hfsync 主控制台以启用受保护的 BitComet 临时反代。</p>
+      <a href="/" class="btn primary">前往登录 hfsync</a>
+    </div>
+
+    <!-- Inactive State: Launcher -->
+    <div id="inactiveView" style="display:none;">
+      <div class="sub-box">
+        <div class="field">
+          <label>临时反代自动关闭时间（到期自动停掉 bitcometd 释放内存）</label>
+          <div class="seg" id="ttlSeg">
+            <button type="button" data-ttl="15">15 分钟</button>
+            <button type="button" data-ttl="30" class="active">30 分钟</button>
+            <button type="button" data-ttl="60">60 分钟</button>
+            <button type="button" data-ttl="0">手动关闭</button>
+          </div>
+        </div>
+        <div class="field" id="extModeWrap" style="display:none;">
+          <label>反代上游目标</label>
+          <div class="seg" id="modeSeg" style="grid-template-columns:1fr 1fr;">
+            <button type="button" data-mode="managed" class="active">拉起临时 bitcometd</button>
+            <button type="button" data-mode="external">连接已配置外部地址</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>自定义临时 WebUI 密码（留空自动生成随机强密码）</label>
+          <input class="glass-input mono" id="customPass" placeholder="留空自动随机生成" />
+        </div>
+      </div>
+
+      <button class="btn primary" id="startBtn" style="width:100%;" onclick="startProxy()">
+        🚀 启动临时 BitComet 反代
+      </button>
+    </div>
+
+    <!-- Active State: Credentials + Jump CTA -->
+    <div id="activeView" style="display:none;">
+      <div class="sub-box">
+        <div class="countdown">
+          <span id="bcMetaInfo">BitComet 就绪</span>
+          <span class="mono" id="ttlCountdown">--</span>
+        </div>
+        <div class="cred-row">
+          <div>
+            <div class="cred-label">BitComet WebUI 登录用户名</div>
+            <div class="cred-val mono" id="credUser">admin</div>
+          </div>
+          <button class="btn sm" onclick="copyText(document.getElementById('credUser').textContent, '已复制用户名')">复制</button>
+        </div>
+        <div class="cred-row">
+          <div>
+            <div class="cred-label">BitComet WebUI 临时登录密码</div>
+            <div class="cred-val mono" id="credPass">********</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn sm" id="revealBtn" onclick="toggleReveal()">显示</button>
+            <button class="btn sm" onclick="copyText(rawPassword, '已复制密码')">复制</button>
+          </div>
+        </div>
+        <div class="cred-row" style="margin-bottom:0;">
+          <div>
+            <div class="cred-label">同源反代入口地址（受 hfsync 登录保护）</div>
+            <div class="cred-val mono" style="font-size:12.5px;" id="proxyUrlText">/webui/</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <a class="btn primary" style="flex:1;" href="/webui/" target="_blank" rel="noopener">
+          打开 BitComet WebUI ↗
+        </a>
+        <button class="btn" onclick="extendProxy()">+30 分钟</button>
+        <button class="btn danger" onclick="stopProxy()">关闭反代</button>
+      </div>
+    </div>
+
+    <div class="msg" id="msgBox"></div>
+  </main>
+
+  <script>
+    const savedTheme = localStorage.getItem("hfsync_theme") || "aurora";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+
+    const card = document.getElementById("mainCard");
+    document.addEventListener("pointermove", (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+      card.style.setProperty("--my", `${e.clientY - r.top}px`);
+    }, { passive: true });
+
+    let selectedTtl = 30;
+    let selectedMode = "managed";
+    let rawPassword = "";
+    let revealed = false;
+    let expiresAt = 0;
+
+    document.querySelectorAll("#ttlSeg button").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#ttlSeg button").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        selectedTtl = Number(b.dataset.ttl);
+      });
+    });
+    document.querySelectorAll("#modeSeg button").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#modeSeg button").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        selectedMode = b.dataset.mode;
+      });
+    });
+
+    function setMsg(text, cls = "") {
+      const el = document.getElementById("msgBox");
+      el.textContent = text;
+      el.className = `msg ${cls}`;
+    }
+
+    function copyText(text, okMsg) {
+      if (!text) return;
+      navigator.clipboard.writeText(text).then(() => setMsg(okMsg, "ok")).catch(() => {
+        const ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        document.execCommand("copy"); ta.remove();
+        setMsg(okMsg, "ok");
+      });
+    }
+
+    function toggleReveal() {
+      revealed = !revealed;
+      document.getElementById("credPass").textContent = revealed ? (rawPassword || "(无密码)") : (rawPassword ? "••••••••••••" : "(无密码)");
+      document.getElementById("revealBtn").textContent = revealed ? "隐藏" : "显示";
+    }
+
+    function updateCountdown() {
+      const el = document.getElementById("ttlCountdown");
+      if (!expiresAt) { el.textContent = "手动关闭模式"; return; }
+      const rem = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
+      if (rem <= 0) {
+        el.textContent = "即将自动关闭...";
+        loadStatus();
+        return;
+      }
+      const m = Math.floor(rem / 60);
+      const s = String(rem % 60).padStart(2, "0");
+      el.textContent = `剩余 ${m}:${s} 自动关闭`;
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("/api/bc-proxy/status");
+        if (res.status === 401) {
+          document.getElementById("authNotice").style.display = "block";
+          document.getElementById("inactiveView").style.display = "none";
+          document.getElementById("activeView").style.display = "none";
+          document.getElementById("statusText").textContent = "需要登录";
+          return;
+        }
+        const d = await res.json();
+        document.getElementById("authNotice").style.display = "none";
+        document.getElementById("extModeWrap").style.display = d.external_configured ? "flex" : "none";
+
+        const badge = document.getElementById("statusBadge");
+        if (d.active) {
+          badge.className = "badge on";
+          document.getElementById("statusText").textContent = "反代运行中";
+          document.getElementById("inactiveView").style.display = "none";
+          document.getElementById("activeView").style.display = "block";
+          document.getElementById("credUser").textContent = d.username || "admin";
+          rawPassword = d.password || "";
+          revealed = false;
+          document.getElementById("credPass").textContent = rawPassword ? "••••••••••••" : "(无密码)";
+          document.getElementById("revealBtn").textContent = "显示";
+          document.getElementById("proxyUrlText").textContent = `${location.origin}/webui/`;
+          document.getElementById("bcMetaInfo").textContent =
+            `BitComet ${d.app_version || ""} · ${d.mode === "managed" ? `临时托管 PID ${d.pid}` : "外部实例"}`;
+          expiresAt = d.expires_at || 0;
+          updateCountdown();
+        } else {
+          badge.className = "badge off";
+          document.getElementById("statusText").textContent = "未启动";
+          document.getElementById("activeView").style.display = "none";
+          document.getElementById("inactiveView").style.display = "block";
+          expiresAt = 0;
+        }
+      } catch (err) {
+        setMsg(`状态加载失败: ${err.message}`, "err");
+      }
+    }
+
+    async function startProxy() {
+      const btn = document.getElementById("startBtn");
+      btn.disabled = true;
+      btn.textContent = "正在启动无头 BitComet 并建立反代...";
+      setMsg("");
+      try {
+        const res = await fetch("/api/bc-proxy/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ttl_minutes: selectedTtl,
+            mode: selectedMode,
+            password: document.getElementById("customPass").value.trim() || null,
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+        setMsg("临时反代已就绪！点击“打开 BitComet WebUI”即可进入。", "ok");
+        await loadStatus();
+      } catch (err) {
+        setMsg(err.message, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚀 启动临时 BitComet 反代";
+      }
+    }
+
+    async function extendProxy() {
+      try {
+        const res = await fetch("/api/bc-proxy/extend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ minutes: 30 }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "续期失败");
+        setMsg("已延长临时反代 30 分钟", "ok");
+        await loadStatus();
+      } catch (err) { setMsg(err.message, "err"); }
+    }
+
+    async function stopProxy() {
+      try {
+        await fetch("/api/bc-proxy/stop", { method: "POST" });
+        setMsg("已关闭临时 BitComet 反代并释放进程资源", "ok");
+        await loadStatus();
+      } catch (err) { setMsg(err.message, "err"); }
+    }
+
+    loadStatus();
+    setInterval(() => { if (expiresAt) updateCountdown(); }, 1000);
+  </script>
+</body>
+</html>

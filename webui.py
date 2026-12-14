@@ -9,6 +9,7 @@ installer for 24/7 VPS persistence.
 
 from __future__ import annotations
 
+import atexit
 import base64
 import hashlib
 import hmac
@@ -21,6 +22,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from http.cookies import SimpleCookie
@@ -29,12 +31,15 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
+import requests
+
 APP_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = APP_DIR / "webui_assets"
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import hfsync
+from bitcomet_client import BitCometClient, find_free_port
 from bt_egress_guard import restore_bt_firewall
 from trackers import fetch_trackers
 from webdav_client import WebDAVClient
@@ -256,6 +261,235 @@ def _list_jobs_enriched() -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Temporary BitComet Reverse Proxy Manager
+# ---------------------------------------------------------------------------
+
+BITCOMET_API_PREFIXES = (
+    "/api_v2/",
+    "/api/webui/",
+    "/api/device_token/",
+    "/api/footer_status/",
+    "/api/task/",
+    "/api/config/",
+    "/api/global_logs/",
+    "/api/statistics_list/",
+    "/api/flow_graph/",
+    "/api/notifications/",
+    "/api/cometid/",
+)
+
+_HOP_BY_HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "content-encoding",
+    "content-length",
+}
+
+
+def is_bitcomet_api_path(path: str) -> bool:
+    return any(path.startswith(p) for p in BITCOMET_API_PREFIXES)
+
+
+class BitCometProxyManager:
+    """Manages an on-demand temporary BitComet WebUI reverse proxy session."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active = False
+        self._mode = "managed"  # managed | external
+        self._target_url = ""
+        self._username = "admin"
+        self._password = ""
+        self._app_version = ""
+        self._proc: Optional[subprocess.Popen] = None
+        self._expires_at: float = 0.0  # 0 = manual stop only
+        self._timer: Optional[threading.Timer] = None
+        atexit.register(self.stop)
+
+    def _cancel_timer_locked(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _schedule_expiry_locked(self, ttl_seconds: float) -> None:
+        self._cancel_timer_locked()
+        if ttl_seconds > 0:
+            self._expires_at = time.time() + ttl_seconds
+            t = threading.Timer(ttl_seconds, self.stop)
+            t.daemon = True
+            t.start()
+            self._timer = t
+        else:
+            self._expires_at = 0.0
+
+    def _check_alive_locked(self) -> None:
+        if not self._active:
+            return
+        if self._expires_at and time.time() >= self._expires_at:
+            self._stop_locked()
+            return
+        if self._mode == "managed" and self._proc is not None and self._proc.poll() is not None:
+            self._stop_locked()
+
+    def _stop_locked(self) -> None:
+        self._cancel_timer_locked()
+        self._active = False
+        self._target_url = ""
+        self._expires_at = 0.0
+        self._app_version = ""
+        if self._proc is not None:
+            proc = self._proc
+            self._proc = None
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+    def status(self) -> Dict[str, Any]:
+        cfg = hfsync.load_config()
+        bt = cfg.get("bt") or {}
+        ext_url = str(bt.get("bitcomet_url") or "").strip()
+        with self._lock:
+            self._check_alive_locked()
+            rem = max(0, int(self._expires_at - time.time())) if (self._active and self._expires_at) else 0
+            return {
+                "active": self._active,
+                "mode": self._mode,
+                "target_url": self._target_url if self._active else "",
+                "username": self._username if self._active else "",
+                "password": self._password if self._active else "",
+                "app_version": self._app_version,
+                "pid": self._proc.pid if (self._active and self._proc is not None) else None,
+                "expires_at": self._expires_at if self._active else 0,
+                "remaining_seconds": rem,
+                "external_configured": bool(ext_url),
+                "bitcometd_installed": bool(shutil.which("bitcometd") or shutil.which("BitComet")),
+            }
+
+    def start(
+        self,
+        ttl_minutes: int = 30,
+        mode: str = "managed",
+        username: Optional[str] = None,
+        password: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        cfg = hfsync.load_config()
+        bt = cfg.get("bt") or {}
+        ext_url = str(bt.get("bitcomet_url") or "").strip().rstrip("/")
+
+        with self._lock:
+            self._check_alive_locked()
+            if self._active:
+                if ttl_minutes >= 0:
+                    self._schedule_expiry_locked(ttl_minutes * 60)
+                return self._status_snapshot_locked(bool(ext_url))
+
+            if mode == "external" and ext_url:
+                target_url = ext_url
+                u = username or str(bt.get("bitcomet_user") or "admin")
+                p = password if password is not None else str(bt.get("bitcomet_pass") or "")
+                proc = None
+            else:
+                bc_bin = shutil.which("bitcometd") or shutil.which("BitComet")
+                if not bc_bin:
+                    raise RuntimeError(
+                        "未检测到本地无头 bitcometd，请先安装 BitComet 或配置外部 bitcomet_url。"
+                    )
+                port = find_free_port()
+                target_url = f"http://127.0.0.1:{port}"
+                u = username or "admin"
+                p = password or secrets.token_urlsafe(10)
+                env = dict(os.environ)
+                env["BITCOMET_WEBUI_PORT"] = str(port)
+                env["WEBUI_PORT"] = str(port)
+                env["BITCOMET_WEBUI_USERNAME"] = u
+                env["WEBUI_USERNAME"] = u
+                env["BITCOMET_WEBUI_PASSWORD"] = p
+                env["WEBUI_PASSWORD"] = p
+                cmd = [bc_bin, "--webui_port", str(port), "--non_singleton"]
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                )
+                mode = "managed"
+
+            try:
+                client = BitCometClient(base_url=target_url, username=u, password=p, timeout=8)
+                client.wait_ready(timeout=20.0)
+                about = client.about()
+                app_ver = str((about.get("about_info") or {}).get("app_version", ""))
+            except Exception as exc:
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                raise RuntimeError(f"启动或连接 BitComet WebUI 失败: {exc}") from exc
+
+            self._active = True
+            self._mode = mode
+            self._target_url = target_url
+            self._username = u
+            self._password = p
+            self._app_version = app_ver
+            self._proc = proc
+            self._schedule_expiry_locked(max(0, int(ttl_minutes)) * 60)
+            logger.info(
+                "[bc-proxy] Started temporary BitComet reverse proxy (%s -> %s, ttl=%sm)",
+                mode,
+                target_url,
+                ttl_minutes,
+            )
+            return self._status_snapshot_locked(bool(ext_url))
+
+    def _status_snapshot_locked(self, ext_configured: bool) -> Dict[str, Any]:
+        rem = max(0, int(self._expires_at - time.time())) if (self._active and self._expires_at) else 0
+        return {
+            "active": self._active,
+            "mode": self._mode,
+            "target_url": self._target_url,
+            "username": self._username,
+            "password": self._password,
+            "app_version": self._app_version,
+            "pid": self._proc.pid if self._proc is not None else None,
+            "expires_at": self._expires_at,
+            "remaining_seconds": rem,
+            "external_configured": ext_configured,
+        }
+
+    def extend(self, minutes: int = 30) -> Dict[str, Any]:
+        with self._lock:
+            self._check_alive_locked()
+            if not self._active:
+                raise RuntimeError("当前没有运行中的临时 BitComet 反代")
+            base = max(time.time(), self._expires_at) if self._expires_at else time.time()
+            new_ttl = max(60.0, (base - time.time()) + minutes * 60)
+            self._schedule_expiry_locked(new_ttl)
+            return self._status_snapshot_locked(False)
+
+    def stop(self) -> None:
+        with self._lock:
+            if self._active or self._proc is not None:
+                logger.info("[bc-proxy] Stopping temporary BitComet reverse proxy.")
+            self._stop_locked()
+
+    def get_upstream(self) -> Optional[str]:
+        with self._lock:
+            self._check_alive_locked()
+            return self._target_url if self._active else None
+
+
+_BC_PROXY = BitCometProxyManager()
+
+
+# ---------------------------------------------------------------------------
 # HTTP Request Handler
 # ---------------------------------------------------------------------------
 
@@ -324,6 +558,80 @@ def make_handler(auth_disabled: bool = False):
                 return None
             return user
 
+        def _proxy_to_bitcomet(self, method: str) -> None:
+            upstream = _BC_PROXY.get_upstream()
+            if not upstream:
+                if self.path == "/webui" or self.path.startswith("/webui/"):
+                    self.send_response(302)
+                    self.send_header("Location", "/bitcomet")
+                    self.end_headers()
+                    return
+                self._send_json({"error": "临时 BitComet 反代未启动，请前往 /bitcomet 开启"}, status=503)
+                return
+
+            target = f"{upstream.rstrip('/')}{self.path}"
+            req_headers: Dict[str, str] = {}
+            for k, v in self.headers.items():
+                lk = k.lower()
+                if lk in _HOP_BY_HOP_HEADERS or lk in ("host", "cookie", "origin", "referer"):
+                    continue
+                req_headers[k] = v
+
+            body_bytes = None
+            cl = int(self.headers.get("Content-Length", "0") or "0")
+            if cl > 0:
+                if cl > MAX_BODY_BYTES:
+                    self._send_json({"error": "Request body too large"}, status=413)
+                    return
+                body_bytes = self.rfile.read(cl)
+
+            try:
+                resp = requests.request(
+                    method=method,
+                    url=target,
+                    headers=req_headers,
+                    data=body_bytes,
+                    allow_redirects=False,
+                    timeout=(10, 60),
+                )
+            except Exception as exc:
+                self._send_json({"error": f"BitComet 上游连接失败: {exc}"}, status=502)
+                return
+
+            raw = resp.content
+            self.send_response(resp.status_code)
+            for k, v in resp.headers.items():
+                if k.lower() in _HOP_BY_HOP_HEADERS:
+                    continue
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            if method != "HEAD" and raw:
+                self.wfile.write(raw)
+
+        def do_OPTIONS(self) -> None:
+            path = urlparse(self.path).path
+            if path == "/webui" or path.startswith("/webui/") or is_bitcomet_api_path(path):
+                if not self._require_auth():
+                    return
+                self._proxy_to_bitcomet("OPTIONS")
+                return
+            self.send_response(204)
+            self.end_headers()
+
+        def do_HEAD(self) -> None:
+            path = urlparse(self.path).path
+            if path == "/webui" or path.startswith("/webui/"):
+                if not self._current_user():
+                    self.send_response(302)
+                    self.send_header("Location", "/bitcomet")
+                    self.end_headers()
+                    return
+                self._proxy_to_bitcomet("HEAD")
+                return
+            self.send_response(404)
+            self.end_headers()
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
@@ -337,6 +645,34 @@ def make_handler(auth_disabled: bool = False):
                 self._send_html(index_file.read_bytes())
                 return
 
+            if path in ("/bitcomet", "/bitcomet/"):
+                bc_file = ASSETS_DIR / "bitcomet.html"
+                if not bc_file.exists():
+                    self._send_json({"error": "bitcomet.html missing"}, status=500)
+                    return
+                self._send_html(bc_file.read_bytes())
+                return
+
+            if path == "/webui" or path.startswith("/webui/"):
+                if not self._current_user():
+                    self.send_response(302)
+                    self.send_header("Location", "/bitcomet")
+                    self.end_headers()
+                    return
+                if path == "/webui":
+                    self.send_response(302)
+                    self.send_header("Location", "/webui/")
+                    self.end_headers()
+                    return
+                self._proxy_to_bitcomet("GET")
+                return
+
+            if is_bitcomet_api_path(path):
+                if not self._require_auth():
+                    return
+                self._proxy_to_bitcomet("GET")
+                return
+
             if path == "/api/auth/me":
                 user = self._require_auth()
                 if user:
@@ -347,6 +683,10 @@ def make_handler(auth_disabled: bool = False):
                 return
 
             try:
+                if path == "/api/bc-proxy/status":
+                    self._send_json(_BC_PROXY.status())
+                    return
+
                 if path == "/api/overview":
                     self._send_json(_build_overview())
                     return
@@ -413,6 +753,12 @@ def make_handler(auth_disabled: bool = False):
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
+
+            if is_bitcomet_api_path(path):
+                if not self._require_auth():
+                    return
+                self._proxy_to_bitcomet("POST")
+                return
 
             try:
                 body = self._read_json()
@@ -544,6 +890,27 @@ def make_handler(auth_disabled: bool = False):
                                 bt[bk] = bool(b_in[bk])
                     hfsync.save_config(cfg)
                     self._send_json({"ok": True})
+                    return
+
+                # ---- Temporary BitComet Reverse Proxy Control ----
+                if path == "/api/bc-proxy/start":
+                    res = _BC_PROXY.start(
+                        ttl_minutes=int(body.get("ttl_minutes", 30)),
+                        mode=str(body.get("mode") or "managed"),
+                        username=body.get("username") or None,
+                        password=body.get("password") or None,
+                    )
+                    self._send_json(res)
+                    return
+
+                if path == "/api/bc-proxy/extend":
+                    res = _BC_PROXY.extend(minutes=int(body.get("minutes", 30)))
+                    self._send_json(res)
+                    return
+
+                if path == "/api/bc-proxy/stop":
+                    _BC_PROXY.stop()
+                    self._send_json({"ok": True, "active": False})
                     return
 
                 # ---- BT Utilities ----
@@ -767,6 +1134,7 @@ def serve_webui(
     try:
         server.serve_forever()
     finally:
+        _BC_PROXY.stop()
         server.server_close()
     return 0
 

@@ -699,6 +699,73 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
                     self.assertEqual(r_cfg.status_code, 200)
                     cfg_after = s.get(f"{base}/api/config").json()
                     self.assertEqual(cfg_after["bt"]["ip_mode"], "ipv6")
+
+                    # Temporary BitComet reverse proxy jump page & routing
+                    r_jump = s.get(f"{base}/bitcomet")
+                    self.assertEqual(r_jump.status_code, 200)
+                    self.assertIn("BitComet", r_jump.text)
+
+                    # Inactive /webui/ redirects to /bitcomet
+                    r_redir = s.get(f"{base}/webui/", allow_redirects=False)
+                    self.assertEqual(r_redir.status_code, 302)
+                    self.assertEqual(r_redir.headers["Location"], "/bitcomet")
+
+                    # Spin up a tiny mock BitComet upstream and test external temporary proxy
+                    class TinyBC(BaseHTTPRequestHandler):
+                        def log_message(self, format, *args):
+                            return
+                        def do_GET(self):
+                            body = b"<html><title>BitComet WebUI</title></html>"
+                            self.send_response(200)
+                            self.send_header("Content-Type", "text/html")
+                            self.send_header("Content-Length", str(len(body)))
+                            self.end_headers()
+                            self.wfile.write(body)
+                        def do_POST(self):
+                            p = urlparse(self.path).path
+                            if p == "/api/webui/login":
+                                out = {"error_code": "OK", "invite_token": "i1"}
+                            elif p == "/api/device_token/get":
+                                out = {"error_code": "OK", "device_token": "d1"}
+                            elif p == "/api/config/about/get":
+                                out = {"error_code": "OK", "about_info": {"app_version": "2.23.1"}}
+                            else:
+                                out = {"error_code": "OK", "tasks": []}
+                            raw = json.dumps(out).encode()
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/json")
+                            self.send_header("Content-Length", str(len(raw)))
+                            self.end_headers()
+                            self.wfile.write(raw)
+
+                    bc_up = ThreadingHTTPServer(("127.0.0.1", 0), TinyBC)
+                    bc_p = bc_up.server_address[1]
+                    threading.Thread(target=bc_up.serve_forever, daemon=True).start()
+                    try:
+                        s.post(
+                            f"{base}/api/config",
+                            json={"bt": {"bitcomet_url": f"http://127.0.0.1:{bc_p}", "bitcomet_user": "admin", "bitcomet_pass": "pw"}},
+                        )
+                        r_start = s.post(f"{base}/api/bc-proxy/start", json={"ttl_minutes": 15, "mode": "external"})
+                        self.assertEqual(r_start.status_code, 200)
+                        self.assertTrue(r_start.json()["active"])
+
+                        # Now /webui/ proxies BitComet HTML and /api_v2/task_list/get proxies JSON
+                        r_ui = s.get(f"{base}/webui/")
+                        self.assertEqual(r_ui.status_code, 200)
+                        self.assertIn("BitComet WebUI", r_ui.text)
+
+                        r_api = s.post(f"{base}/api_v2/task_list/get", json={})
+                        self.assertEqual(r_api.status_code, 200)
+                        self.assertEqual(r_api.json()["error_code"], "OK")
+
+                        # Stop proxy -> /webui/ redirects back to /bitcomet
+                        self.assertEqual(s.post(f"{base}/api/bc-proxy/stop").status_code, 200)
+                        self.assertEqual(s.get(f"{base}/webui/", allow_redirects=False).status_code, 302)
+                    finally:
+                        webui._BC_PROXY.stop()
+                        bc_up.shutdown()
+                        bc_up.server_close()
                 finally:
                     srv.shutdown()
                     srv.server_close()

@@ -657,7 +657,7 @@ class BTSyncEngine:
                     bc_pass = self.config.bitcomet_pass or secrets.token_hex(12)
                     bc_token = None
 
-                    bc_cmd = [self.bitcomet_path, "--webui_port", str(webui_port)]
+                    bc_cmd = [self.bitcomet_path, "--webui_port", str(webui_port), "--non_singleton"]
                     bc_env = dict(os.environ)
                     bc_env["BITCOMET_WEBUI_PORT"] = str(webui_port)
                     bc_env["WEBUI_PORT"] = str(webui_port)

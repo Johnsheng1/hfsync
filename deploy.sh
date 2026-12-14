@@ -35,27 +35,45 @@ install_bitcomet_linux() {
     warn "自动安装 BitComet .deb 目前支持 Debian/Ubuntu；其他发行版请从 https://www.bitcomet.com 下载 Linux 版。"
     return 0
   fi
-  local arch url_dir deb_name tmp_deb
+  local arch url_dir deb_name tmp_deb vendored_deb
   arch="$(uname -m)"
   case "$arch" in
-    x86_64|amd64) url_dir="https://download.bitcomet.com/linux/x86_64" ;;
-    aarch64|arm64) url_dir="https://download.bitcomet.com/linux/arm64" ;;
+    x86_64|amd64)
+      url_dir="https://download.bitcomet.com/linux/x86_64"
+      vendored_deb="$(ls "$INSTALL_DIR"/packages/BitComet-*-x86_64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
+      ;;
+    aarch64|arm64)
+      url_dir="https://download.bitcomet.com/linux/arm64"
+      vendored_deb="$(ls "$INSTALL_DIR"/packages/BitComet-*-arm64.deb 2>/dev/null | sort -V | tail -n 1 || true)"
+      ;;
     *)
       warn "不支持的架构 $arch，跳过 BitComet 自动安装。"
       return 0
       ;;
   esac
-  log "正在从 $url_dir/ 查询最新版无头 BitComet (bitcometd)..."
-  deb_name="$(curl -fsSL "$url_dir/" | grep -oE 'BitComet-[0-9.]+-[a-zA-Z0-9_]+\.deb' | sort -V | tail -n 1 || true)"
-  if [ -z "$deb_name" ]; then
-    warn "未能自动获取 BitComet .deb 列表，请稍后手动安装。"
-    return 0
+
+  if [ -n "$vendored_deb" ] && [ -f "$vendored_deb" ]; then
+    log "使用仓库内锁定版本的无头 BitComet: $(basename "$vendored_deb")"
+    if [ -f "$INSTALL_DIR/packages/SHA256SUMS" ] && command -v sha256sum >/dev/null 2>&1; then
+      (cd "$INSTALL_DIR/packages" && sha256sum -c SHA256SUMS --ignore-missing >/dev/null) \
+        && log "SHA256 校验通过。" \
+        || warn "SHA256 校验未通过，将继续尝试安装..."
+    fi
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$vendored_deb" || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq
+  else
+    log "正在从 $url_dir/ 查询最新版无头 BitComet (bitcometd)..."
+    deb_name="$(curl -fsSL "$url_dir/" | grep -oE 'BitComet-[0-9.]+-[a-zA-Z0-9_]+\.deb' | sort -V | tail -n 1 || true)"
+    if [ -z "$deb_name" ]; then
+      warn "未能自动获取 BitComet .deb 列表，请稍后手动安装。"
+      return 0
+    fi
+    tmp_deb="/tmp/$deb_name"
+    log "正在下载并安装 $deb_name ..."
+    curl -fsSL "$url_dir/$deb_name" -o "$tmp_deb"
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tmp_deb" || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq
+    rm -f "$tmp_deb"
   fi
-  tmp_deb="/tmp/$deb_name"
-  log "正在下载并安装 $deb_name ..."
-  curl -fsSL "$url_dir/$deb_name" -o "$tmp_deb"
-  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tmp_deb" || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq
-  rm -f "$tmp_deb"
+
   if command -v bitcometd >/dev/null 2>&1; then
     log "无头 BitComet (bitcometd) 安装成功！"
   else
@@ -131,10 +149,10 @@ main() {
   done
 
   install_system_deps
+  deploy_files
   if [ "$WITH_BITCOMET" -eq 1 ]; then
     install_bitcomet_linux
   fi
-  deploy_files
   ensure_python_deps
 
   log "部署完成！版本信息:"

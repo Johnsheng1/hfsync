@@ -27,6 +27,12 @@ try:
 except ImportError:  # pragma: no cover
     tqdm = None  # type: ignore
 
+from bitcomet_client import (
+    BitCometClient,
+    find_free_port,
+    inject_trackers_into_magnet,
+    inject_trackers_into_torrent_bytes,
+)
 from bt_egress_guard import (
     BTEgressGuard,
     VALID_IP_MODES,
@@ -161,6 +167,15 @@ class BTTransferConfig:
     exclude_patterns: List[str] = field(default_factory=list)
     overwrite: bool = False
 
+    # BT downloader engine: bitcomet (default headless bitcometd) | aria2
+    bt_engine: str = "bitcomet"
+    bitcomet_bin: str = "bitcometd"
+    bitcomet_url: Optional[str] = None  # External bitcometd WebUI URL (optional)
+    bitcomet_user: str = "admin"
+    bitcomet_pass: str = ""
+    bitcomet_token: Optional[str] = None
+    bitcomet_poll_interval: float = 2.0
+
     # Disk protection
     temp_dir: Optional[str] = None
     max_disk_mb: Optional[int] = None
@@ -262,7 +277,13 @@ class BTSyncEngine:
             for t in self.targets
         }
         self.aria2_path = shutil.which(config.aria2_bin)
+        self.bitcomet_path = (
+            shutil.which(config.bitcomet_bin)
+            or shutil.which("bitcometd")
+            or shutil.which("BitComet")
+        )
         self._stop_event = threading.Event()
+        self._tracker_list: List[str] = []
         self._tracker_str: str = ""
 
     def request_stop(self) -> None:
@@ -303,6 +324,7 @@ class BTSyncEngine:
         ip_mode = self._effective_ip_mode()
         if self.config.tracker_preset == "none" and not self.config.tracker_url:
             filtered = filter_trackers_by_ip_mode(self.config.extra_trackers, ip_mode)
+            self._tracker_list = filtered
             return format_aria2_trackers(filtered)
         cache_dir = (
             Path(self.config.tracker_cache_dir)
@@ -317,6 +339,7 @@ class BTSyncEngine:
             proxy=self.config.bt_proxy if (self.config.bt_proxy and self.config.bt_proxy.startswith("http")) else None,
         )
         trackers = filter_trackers_by_ip_mode(trackers, ip_mode)
+        self._tracker_list = trackers
         logger.info(
             "[trackers] Loaded %d trackers (preset=%s, ip_mode=%s)",
             len(trackers),
@@ -545,6 +568,337 @@ class BTSyncEngine:
     def run(self) -> TransferStats:
         self._validate_egress()
         self._tracker_str = self._load_trackers()
+        if self.config.bt_engine == "bitcomet":
+            return self._run_bitcomet()
+        return self._run_aria2_batches()
+
+    # -----------------------------------------------------------------------
+    # Headless BitComet (`bitcometd`) Engine
+    # -----------------------------------------------------------------------
+
+    def _run_bitcomet(self) -> TransferStats:
+        """Download via headless BitComet (`bitcometd`) WebUI v2 API, upload
+        each completed file immediately to all selected WebDAV targets, and
+        delete the task + local files (`delete_all`) upon completion.
+        """
+        import base64
+        import secrets
+
+        src = self.config.source.strip()
+        is_local_torrent = os.path.isfile(src)
+        if not is_local_torrent and not src.startswith("magnet:"):
+            raise FileNotFoundError(
+                f"Unsupported BT source '{src}'. Provide a magnet:? link or local .torrent file."
+            )
+
+        meta: Optional[TorrentMeta] = None
+        if is_local_torrent:
+            meta = parse_torrent_file(src)
+
+        if not self.config.dry_run:
+            for t in self.targets:
+                logger.info("Checking WebDAV [%s] at %s...", t.name, t.url)
+                self.webdav_clients[t.name].check_connection()
+
+        if self.config.dry_run and meta is not None:
+            project_name = self.config.project_name or meta.name
+            filtered = [f for f in meta.files if self._matches_filters(f.rel_path)]
+            stats = TransferStats(
+                total_files=len(filtered),
+                total_bytes=sum(f.size for f in filtered),
+            )
+            for tf in filtered:
+                dests = ", ".join(
+                    f"{t.name}:{self._remote_path_for(t, project_name, tf)}"
+                    for t in self.targets
+                )
+                logger.info("[dry-run][bitcomet] %s (%s) -> %s", tf.rel_path, format_bytes(tf.size), dests)
+            return stats
+
+        temp_dir_obj = None
+        if self.config.temp_dir:
+            os.makedirs(self.config.temp_dir, exist_ok=True)
+            base_temp = self.config.temp_dir
+        else:
+            temp_dir_obj = tempfile.TemporaryDirectory(prefix="hfsync_bc_")
+            base_temp = temp_dir_obj.name
+
+        save_dir = os.path.join(base_temp, "downloads")
+        os.makedirs(save_dir, exist_ok=True)
+
+        managed_proc: Optional[subprocess.Popen] = None
+        task_id: Optional[str] = None
+        client: Optional[BitCometClient] = None
+        ip_mode = self._effective_ip_mode()
+
+        with BTEgressGuard(
+            ip_mode=ip_mode,
+            strict=self.config.bt_strict_ip,
+            work_dir=save_dir,
+        ) as guard:
+            try:
+                if self.config.bitcomet_url:
+                    bc_url = self.config.bitcomet_url
+                    bc_user = self.config.bitcomet_user
+                    bc_pass = self.config.bitcomet_pass
+                    bc_token = self.config.bitcomet_token
+                    logger.info("[bitcomet] Connecting to external WebUI at %s", bc_url)
+                else:
+                    if not self.bitcomet_path:
+                        raise RuntimeError(
+                            "未检测到无头 BitComet (`bitcometd`)！\n"
+                            "请安装 BitComet Linux 版（或运行 `sudo bash /opt/hfsync/deploy.sh --with-bitcomet`），\n"
+                            "或使用 `--bitcomet-url http://127.0.0.1:10113` 连接已有 bitcometd，"
+                            "或临时指定 `--bt-engine aria2`。"
+                        )
+                    webui_port = find_free_port()
+                    bc_url = f"http://127.0.0.1:{webui_port}"
+                    bc_user = self.config.bitcomet_user or "hfsync"
+                    bc_pass = self.config.bitcomet_pass or secrets.token_hex(12)
+                    bc_token = None
+
+                    bc_cmd = [self.bitcomet_path, "--webui_port", str(webui_port)]
+                    bc_env = dict(os.environ)
+                    bc_env["BITCOMET_WEBUI_PORT"] = str(webui_port)
+                    bc_env["WEBUI_PORT"] = str(webui_port)
+                    bc_env["BITCOMET_WEBUI_USERNAME"] = bc_user
+                    bc_env["WEBUI_USERNAME"] = bc_user
+                    bc_env["BITCOMET_WEBUI_PASSWORD"] = bc_pass
+                    bc_env["WEBUI_PASSWORD"] = bc_pass
+
+                    effective_cmd = guard.wrap_command(bc_cmd)
+                    logger.info(
+                        "[bitcomet] Starting managed headless bitcometd on %s (ip_mode=%s)",
+                        bc_url,
+                        ip_mode,
+                    )
+                    managed_proc = subprocess.Popen(
+                        effective_cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        env=bc_env,
+                    )
+
+                client = BitCometClient(
+                    base_url=bc_url,
+                    username=bc_user,
+                    password=bc_pass,
+                    device_token=bc_token,
+                )
+                client.wait_ready(timeout=25.0)
+                about = client.about()
+                app_ver = (about.get("about_info") or {}).get("app_version", "unknown")
+                logger.info("[bitcomet] Connected to BitComet %s", app_ver)
+
+                # Snapshot existing task IDs before adding
+                before_ids = {str(t.get("task_id")) for t in client.task_list("BT")}
+
+                # Inject trackerslist.com trackers into magnet or .torrent
+                if is_local_torrent:
+                    raw_bytes = Path(src).read_bytes()
+                    patched = inject_trackers_into_torrent_bytes(
+                        raw_bytes, self._tracker_list, bdecode, _bencode
+                    )
+                    add_resp = client.add_bt_task(
+                        torrent_file_b64=base64.b64encode(patched).decode("ascii"),
+                        save_folder=save_dir,
+                    )
+                else:
+                    patched_magnet = inject_trackers_into_magnet(src, self._tracker_list)
+                    add_resp = client.add_bt_task(
+                        torrent_url=patched_magnet,
+                        save_folder=save_dir,
+                    )
+
+                if add_resp.get("task_id") is not None:
+                    task_id = str(add_resp["task_id"])
+                else:
+                    # Wait briefly for new task to appear in task_list
+                    for _ in range(20):
+                        tasks = client.task_list("BT")
+                        new_tasks = [t for t in tasks if str(t.get("task_id")) not in before_ids]
+                        if new_tasks:
+                            task_id = str(new_tasks[-1]["task_id"])
+                            break
+                        time.sleep(0.5)
+
+                if not task_id:
+                    raise RuntimeError("BitComet accepted BT task but task_id could not be found.")
+
+                logger.info(
+                    "[bitcomet] Task created (task_id=%s, injected %d trackers). Downloading...",
+                    task_id,
+                    len(self._tracker_list),
+                )
+
+                stats = TransferStats()
+                uploaded_rel_paths: set[str] = set()
+                project_name = self.config.project_name or (meta.name if meta else "")
+                last_log_ts = 0.0
+
+                def _upload_ready_file(rel_path: str, local_path: str, expected_size: int) -> None:
+                    if rel_path in uploaded_rel_paths:
+                        return
+                    if not self._matches_filters(rel_path):
+                        uploaded_rel_paths.add(rel_path)
+                        return
+                    if not os.path.isfile(local_path):
+                        return
+                    # Skip BitComet incomplete temporary suffix
+                    if local_path.endswith(".bc!"):
+                        return
+                    actual_size = os.path.getsize(local_path)
+                    if expected_size > 0 and actual_size != expected_size:
+                        return
+
+                    eff_proj = project_name or "bt_download"
+                    tf = TorrentFile(index=0, rel_path=rel_path, size=actual_size)
+                    needed: List[Tuple[str, str]] = []
+                    for t in self.targets:
+                        rpath = self._remote_path_for(t, eff_proj, tf)
+                        if not self.config.overwrite:
+                            rsize = self.webdav_clients[t.name].get_remote_file_size(rpath)
+                            if rsize is not None and rsize == actual_size:
+                                continue
+                        needed.append((t.name, rpath))
+
+                    if not needed:
+                        logger.info("[skip] Already on all targets: %s", rel_path)
+                        stats.skipped_files += 1
+                        stats.skipped_bytes += actual_size
+                        uploaded_rel_paths.add(rel_path)
+                        return
+
+                    self._upload_file_to_targets(local_path, tf, needed)
+                    stats.transferred_files += 1
+                    stats.transferred_bytes += actual_size
+                    uploaded_rel_paths.add(rel_path)
+                    dests = ", ".join(f"{n}:{p}" for n, p in needed)
+                    logger.info(
+                        "[done][bitcomet] %s (%s) -> %s",
+                        rel_path,
+                        format_bytes(actual_size),
+                        dests,
+                    )
+
+                # Poll BitComet until task finishes, uploading finished files along the way
+                while not self._stop_event.is_set():
+                    tasks = client.task_list("BT")
+                    cur = next((t for t in tasks if str(t.get("task_id")) == task_id), None)
+                    if cur is None:
+                        raise RuntimeError(f"BitComet task {task_id} disappeared unexpectedly.")
+
+                    if not project_name and cur.get("task_name"):
+                        project_name = str(cur["task_name"])
+
+                    permillage = int(cur.get("permillage", 0) or 0)
+                    status_str = str(cur.get("status", "")).lower()
+                    dl_rate = int(cur.get("download_rate", 0) or 0)
+
+                    now = time.time()
+                    if now - last_log_ts >= 10.0:
+                        logger.info(
+                            "[bitcomet] %s: %.1f%% (%s/s, status=%s)",
+                            project_name or task_id,
+                            permillage / 10.0,
+                            format_bytes(dl_rate),
+                            status_str,
+                        )
+                        last_log_ts = now
+
+                    # Safety disk guard: abort cleanly if free space drops below safety margin
+                    free_mb = shutil.disk_usage(save_dir).free // (1024 * 1024)
+                    if self.config.safety_margin_mb > 0 and free_mb < self.config.safety_margin_mb:
+                        client.task_action([task_id], "stop")
+                        raise RuntimeError(
+                            f"VPS 剩余磁盘 ({free_mb} MB) 低于安全阈值 ({self.config.safety_margin_mb} MB)，"
+                            "已自动暂停并清理 BitComet 任务防止爆盘！超大种子请改用 `--bt-engine aria2` 分批切片模式。"
+                        )
+
+                    # Check individual completed files and upload immediately
+                    try:
+                        bc_files = client.task_files(task_id)
+                        for f in bc_files:
+                            f_size = int(f.get("size", f.get("file_size", 0)) or 0)
+                            f_dl = int(f.get("downloaded", f.get("dl_size", 0)) or 0)
+                            f_perm = int(f.get("permillage", 0) or 0)
+                            is_done = (f_perm >= 1000) or (f_size > 0 and f_dl >= f_size)
+                            if not is_done:
+                                continue
+                            raw_rel = str(f.get("path") or f.get("name") or f.get("file_name") or "").replace("\\", "/").lstrip("/")
+                            if not raw_rel:
+                                continue
+                            candidates = [
+                                os.path.join(save_dir, *raw_rel.split("/")),
+                                os.path.join(save_dir, project_name, *raw_rel.split("/")) if project_name else "",
+                            ]
+                            for cand in candidates:
+                                if cand and os.path.isfile(cand):
+                                    _upload_ready_file(raw_rel, cand, f_size)
+                                    break
+                    except Exception as exc:
+                        logger.debug("[bitcomet] task_files poll warning: %s", exc)
+
+                    if permillage >= 1000 or status_str in ("seeding", "finished", "completed"):
+                        logger.info("[bitcomet] Download complete (100%%). Stopping seeding...")
+                        try:
+                            client.task_action([task_id], "stop")
+                        except Exception:
+                            pass
+                        break
+
+                    if status_str in ("error", "failed"):
+                        raise RuntimeError(f"BitComet task {task_id} entered error state: {cur}")
+
+                    time.sleep(self.config.bitcomet_poll_interval)
+
+                # Final sweep of save_dir for any remaining completed files
+                if not self._stop_event.is_set():
+                    for root_dir, _dirs, filenames in os.walk(save_dir):
+                        for fn in filenames:
+                            if fn.endswith(".bc!"):
+                                continue
+                            full_p = os.path.join(root_dir, fn)
+                            rel = os.path.relpath(full_p, save_dir).replace("\\", "/")
+                            # Strip leading project_name folder if BitComet created one
+                            if project_name and rel.startswith(project_name + "/"):
+                                rel = rel[len(project_name) + 1 :]
+                            try:
+                                _upload_ready_file(rel, full_p, os.path.getsize(full_p))
+                            except Exception as exc:
+                                logger.error("[failed] Upload %s: %s", rel, exc)
+                                stats.failed_files.append(rel)
+
+                stats.total_files = stats.transferred_files + stats.skipped_files + len(stats.failed_files)
+                stats.total_bytes = stats.transferred_bytes + stats.skipped_bytes
+                return stats
+            finally:
+                # Immediately delete task & local files from BitComet to free VPS disk
+                if client is not None and task_id is not None:
+                    try:
+                        client.task_action([task_id], "stop")
+                    except Exception:
+                        pass
+                    try:
+                        client.task_delete([task_id], action="delete_all")
+                        logger.info("[bitcomet] Cleaned up task %s and deleted local files.", task_id)
+                    except Exception as exc:
+                        logger.warning("[bitcomet] task_delete failed: %s", exc)
+                if managed_proc is not None and managed_proc.poll() is None:
+                    managed_proc.terminate()
+                    try:
+                        managed_proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        managed_proc.kill()
+                shutil.rmtree(save_dir, ignore_errors=True)
+                if temp_dir_obj is not None:
+                    temp_dir_obj.cleanup()
+
+    # -----------------------------------------------------------------------
+    # Legacy aria2c Batch Engine (for ultra-low-disk --select-file slicing)
+    # -----------------------------------------------------------------------
+
+    def _run_aria2_batches(self) -> TransferStats:
 
         temp_dir_obj = None
         if self.config.temp_dir:
@@ -706,6 +1060,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("source", help="磁力链接 (magnet:?...) 或本地 .torrent 文件路径")
     parser.add_argument("--project-name", default=None)
+    parser.add_argument("--bt-engine", choices=["bitcomet", "aria2"], default="bitcomet")
+    parser.add_argument("--bitcomet-bin", default="bitcometd")
+    parser.add_argument("--bitcomet-url", default=None)
+    parser.add_argument("--bitcomet-user", default="admin")
+    parser.add_argument("--bitcomet-pass", default="")
+    parser.add_argument("--bitcomet-token", default=None)
     parser.add_argument("--include", action="append", default=[])
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--overwrite", action="store_true")
@@ -758,6 +1118,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         source=args.source,
         webdav_targets=targets,
         project_name=args.project_name,
+        bt_engine=args.bt_engine,
+        bitcomet_bin=args.bitcomet_bin,
+        bitcomet_url=args.bitcomet_url,
+        bitcomet_user=args.bitcomet_user,
+        bitcomet_pass=args.bitcomet_pass,
+        bitcomet_token=args.bitcomet_token,
         include_patterns=args.include,
         exclude_patterns=args.exclude,
         overwrite=args.overwrite,

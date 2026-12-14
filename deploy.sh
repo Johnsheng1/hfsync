@@ -26,12 +26,51 @@ else
   SUDO=""
 fi
 
+install_bitcomet_linux() {
+  if command -v bitcometd >/dev/null 2>&1; then
+    log "已检测到 bitcometd: $(command -v bitcometd)"
+    return 0
+  fi
+  if ! command -v apt-get >/dev/null 2>&1; then
+    warn "自动安装 BitComet .deb 目前支持 Debian/Ubuntu；其他发行版请从 https://www.bitcomet.com 下载 Linux 版。"
+    return 0
+  fi
+  local arch url_dir deb_name tmp_deb
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) url_dir="https://download.bitcomet.com/linux/x86_64" ;;
+    aarch64|arm64) url_dir="https://download.bitcomet.com/linux/arm64" ;;
+    *)
+      warn "不支持的架构 $arch，跳过 BitComet 自动安装。"
+      return 0
+      ;;
+  esac
+  log "正在从 $url_dir/ 查询最新版无头 BitComet (bitcometd)..."
+  deb_name="$(curl -fsSL "$url_dir/" | grep -oE 'BitComet-[0-9.]+-[a-zA-Z0-9_]+\.deb' | sort -V | tail -n 1 || true)"
+  if [ -z "$deb_name" ]; then
+    warn "未能自动获取 BitComet .deb 列表，请稍后手动安装。"
+    return 0
+  fi
+  tmp_deb="/tmp/$deb_name"
+  log "正在下载并安装 $deb_name ..."
+  curl -fsSL "$url_dir/$deb_name" -o "$tmp_deb"
+  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tmp_deb" || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq
+  rm -f "$tmp_deb"
+  if command -v bitcometd >/dev/null 2>&1; then
+    log "无头 BitComet (bitcometd) 安装成功！"
+  else
+    warn "BitComet 安装完成但未在 PATH 找到 bitcometd。"
+  fi
+}
+
 install_system_deps() {
-  log "正在检测包管理器并安装 aria2 / python3 / git ..."
+  log "正在检测包管理器并安装 aria2 / python3 / git / openssl ..."
   if command -v apt-get >/dev/null 2>&1; then
     $SUDO env DEBIAN_FRONTEND=noninteractive apt-get update -qq
     $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-      git curl aria2 python3 python3-requests python3-tqdm
+      git curl openssl aria2 python3 python3-requests python3-tqdm python3-cryptography || \
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+      git curl openssl aria2 python3 python3-requests python3-tqdm
   elif command -v dnf >/dev/null 2>&1; then
     $SUDO dnf install -y -q epel-release || true
     $SUDO dnf install -y -q git curl aria2 python3 python3-pip
@@ -83,7 +122,18 @@ deploy_files() {
 }
 
 main() {
+  WITH_BITCOMET=1
+  for arg in "$@"; do
+    case "$arg" in
+      --no-bitcomet) WITH_BITCOMET=0 ;;
+      --with-bitcomet) WITH_BITCOMET=1 ;;
+    esac
+  done
+
   install_system_deps
+  if [ "$WITH_BITCOMET" -eq 1 ]; then
+    install_bitcomet_linux
+  fi
   deploy_files
   ensure_python_deps
 

@@ -155,8 +155,25 @@ def run_wizard() -> int:
     # Step 3: BitTorrent Anti-Abuse & TrackersList
     # ------------------------------------------------------------------
     print("\n[3/3] 配置 BT 防 Abuse 出口与 TrackersList（可选）")
-    if _ask_yes_no("是否配置 BT 出口防 Abuse 与自动 TrackersList？", default=True):
+    if _ask_yes_no("是否配置 BT 下载器 (无头 BitComet)、出口防 Abuse 与自动 TrackersList？", default=True):
         bt_cfg = cfg.setdefault("bt", dict(hfsync.DEFAULT_CONFIG["bt"]))
+        eng = _ask(
+            "BT 下载引擎: bitcomet(默认，无头 bitcometd，BT性能强) / aria2(超小盘切片备用)",
+            default=bt_cfg.get("engine", "bitcomet"),
+        ).lower()
+        bt_cfg["engine"] = eng if eng in ("bitcomet", "aria2") else "bitcomet"
+        if bt_cfg["engine"] == "bitcomet":
+            bt_cfg["bitcomet_url"] = _ask(
+                "外部 bitcometd WebUI 地址（留空表示每次自动拉起无头 bitcometd）",
+                default=bt_cfg.get("bitcomet_url", ""),
+            )
+            if bt_cfg["bitcomet_url"]:
+                bt_cfg["bitcomet_user"] = _ask(
+                    "BitComet WebUI 用户名", default=bt_cfg.get("bitcomet_user", "admin")
+                )
+                bt_cfg["bitcomet_pass"] = _ask_secret(
+                    "BitComet WebUI 密码", existing=bt_cfg.get("bitcomet_pass", "")
+                )
         ifaces = _detect_interfaces()
         if ifaces:
             print(f"  检测到本机网卡: {', '.join(ifaces)}")

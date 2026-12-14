@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Dict
 from urllib.parse import unquote, urlparse
 
+import bitcomet_client
 import bt_egress_guard
 import bt_transfer
 import hfsync
@@ -329,6 +330,7 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
             os.makedirs(work_tmp, exist_ok=True)
             cfg_bt = bt_transfer.BTTransferConfig(
                 source=torrent_path,
+                bt_engine="aria2",
                 webdav_targets=[
                     WebDAVTarget(name="dav1", url=f"{self.base_url}/dav1", remote_dir="bt/SamplePack"),
                     WebDAVTarget(name="dav2", url=f"{self.base_url}/dav2", remote_dir="bt/SamplePack"),
@@ -485,6 +487,146 @@ class TestMultiWebDAVAndBT(unittest.TestCase):
             self.assertIn(["iptables", "-D", "OUTPUT", "-j", "HFSYNC_BT_GUARD"], executed_cmds)
             self.assertIn(["iptables", "-F", "HFSYNC_BT_GUARD"], executed_cmds)
             self.assertIn(["iptables", "-X", "HFSYNC_BT_GUARD"], executed_cmds)
+
+    def test_bitcomet_webui_v2_end_to_end(self) -> None:
+        # 1. Magnet & torrent tracker injection
+        mag = bitcomet_client.inject_trackers_into_magnet(
+            "magnet:?xt=urn:btih:0123456789abcdef",
+            ["udp://tracker.opentrackr.org:1337/announce"],
+        )
+        self.assertIn("tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce", mag)
+
+        raw_tor = bt_transfer._bencode(
+            {b"info": {b"name": b"DemoBC", b"piece length": 16384, b"pieces": b"0" * 20, b"length": 12}}
+        )
+        patched_tor = bitcomet_client.inject_trackers_into_torrent_bytes(
+            raw_tor,
+            ["https://tracker.example.com/announce"],
+            bt_transfer.bdecode,
+            bt_transfer._bencode,
+        )
+        decoded_tor = bt_transfer.bdecode(patched_tor)
+        self.assertIn([b"https://tracker.example.com/announce"], decoded_tor[b"announce-list"])
+
+        # 2. Mock BitComet WebUI v2 server
+        bc_state = {
+            "logged_in": False,
+            "tasks": {},
+            "deleted": [],
+            "stopped": [],
+            "injected_url": "",
+        }
+
+        class MockBCHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                path = urlparse(self.path).path
+
+                def _reply(obj, code=200):
+                    raw = json.dumps(obj).encode("utf-8")
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+                if path == "/api/webui/login":
+                    auth_raw = base64.b64decode(body["authentication"])
+                    assert auth_raw[:2] == b"\x03\x01"
+                    _reply({"error_code": "OK", "invite_token": "inv_123"})
+                    return
+                if path == "/api/device_token/get":
+                    assert self.headers.get("Authorization") == "Bearer inv_123"
+                    bc_state["logged_in"] = True
+                    _reply({"error_code": "OK", "device_token": "dev_tok_999"})
+                    return
+
+                assert self.headers.get("Authorization") == "Bearer dev_tok_999"
+
+                if path == "/api/config/about/get":
+                    _reply({"error_code": "OK", "about_info": {"app_version": "2.9.0"}})
+                elif path == "/api/task/bt/add":
+                    bc_state["injected_url"] = body.get("torrent_url", "")
+                    save_folder = body["save_folder"]
+                    # Simulate BitComet finishing download into save_folder/MyRelease/
+                    f1 = os.path.join(save_folder, "MyRelease", "clip1.bin")
+                    f2 = os.path.join(save_folder, "MyRelease", "sub", "clip2.bin")
+                    os.makedirs(os.path.dirname(f2), exist_ok=True)
+                    Path(f1).write_bytes(b"BITCOMET-DATA-1")
+                    Path(f2).write_bytes(b"BITCOMET-DATA-22")
+                    bc_state["tasks"]["42"] = {
+                        "task_id": "42",
+                        "task_name": "MyRelease",
+                        "status": "seeding",
+                        "permillage": 1000,
+                        "download_rate": 102400,
+                    }
+                    _reply({"error_code": "OK", "task_id": "42"})
+                elif path == "/api_v2/task_list/get":
+                    _reply({"error_code": "OK", "tasks": list(bc_state["tasks"].values())})
+                elif path == "/api/task/files/get":
+                    _reply(
+                        {
+                            "error_code": "OK",
+                            "files": [
+                                {"path": "clip1.bin", "size": 15, "downloaded": 15, "permillage": 1000},
+                                {"path": "sub/clip2.bin", "size": 16, "downloaded": 16, "permillage": 1000},
+                            ],
+                        }
+                    )
+                elif path == "/api_v2/tasks/action":
+                    if body.get("action") == "stop":
+                        bc_state["stopped"].extend(body.get("task_ids", []))
+                    _reply({"error_code": "OK"})
+                elif path == "/api_v2/tasks/delete":
+                    bc_state["deleted"].append((body.get("task_ids"), body.get("action")))
+                    for tid in body.get("task_ids", []):
+                        bc_state["tasks"].pop(str(tid), None)
+                    _reply({"error_code": "OK"})
+                else:
+                    _reply({"error_code": "NOT_FOUND"}, code=404)
+
+        bc_srv = ThreadingHTTPServer(("127.0.0.1", 0), MockBCHandler)
+        bc_port = bc_srv.server_address[1]
+        bc_thread = threading.Thread(target=bc_srv.serve_forever, daemon=True)
+        bc_thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                cfg = bt_transfer.BTTransferConfig(
+                    source="magnet:?xt=urn:btih:abcdef1234567890",
+                    bt_engine="bitcomet",
+                    bitcomet_url=f"http://127.0.0.1:{bc_port}",
+                    bitcomet_user="admin",
+                    bitcomet_pass="secret123",
+                    bitcomet_poll_interval=0.1,
+                    webdav_targets=[
+                        WebDAVTarget(name="dav1", url=f"{self.base_url}/dav1", remote_dir="bc/MyRelease"),
+                        WebDAVTarget(name="dav2", url=f"{self.base_url}/dav2", remote_dir="bc/MyRelease"),
+                    ],
+                    temp_dir=td,
+                    safety_margin_mb=0,
+                    tracker_preset="none",
+                    extra_trackers=["udp://tracker.opentrackr.org:1337/announce"],
+                )
+                stats = bt_transfer.BTSyncEngine(cfg).run()
+                self.assertTrue(bc_state["logged_in"])
+                self.assertIn("tracker.opentrackr.org", bc_state["injected_url"])
+                self.assertEqual(stats.transferred_files, 2)
+                self.assertEqual(stats.failed_files, [])
+                for dav in ("dav1", "dav2"):
+                    self.assertEqual(self.state.dav_files[f"/{dav}/bc/MyRelease/clip1.bin"], b"BITCOMET-DATA-1")
+                    self.assertEqual(self.state.dav_files[f"/{dav}/bc/MyRelease/sub/clip2.bin"], b"BITCOMET-DATA-22")
+                self.assertIn("42", bc_state["stopped"])
+                self.assertIn((["42"], "delete_all"), bc_state["deleted"])
+                # Verify downloads folder was deleted cleanly
+                self.assertFalse(os.path.exists(os.path.join(td, "downloads")))
+        finally:
+            bc_srv.shutdown()
+            bc_srv.server_close()
 
 
 if __name__ == "__main__":

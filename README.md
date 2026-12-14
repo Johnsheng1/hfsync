@@ -16,7 +16,7 @@
 - **三合一抓取引擎 + 智能路由**：
   - **Hugging Face**：完整递归同步 Model / Dataset / Space，自动处理 302 跳转 CDN/S3 鉴权头剥离，支持私有 Token 与镜像站（如 `hf-mirror.com`）；
   - **通用 HTTP/HTTPS**：支持单链、多链、`--url-file` 批量下载，自动探测 `Content-Disposition` 文件名，支持自定义请求头、Referer、代理与限速；
-  - **低磁盘 BT / 磁力**：纯 Python 解析 `.torrent` 元数据，按磁盘预算通过 `aria2c --select-file` **分批下载 -> 上传 -> 清空本批临时文件**，全程零做种（`--seed-time=0`）并自动清理未选中边界文件。
+  - **无头 BitComet (`bitcometd`) BT/磁力引擎**：默认使用无头 BitComet（WebUI v2 API + 长效种子 + 高速 DHT/PEX），自动向磁力/`.torrent` 注入 `trackerslist.com`，文件完成即实时上传到多 WebDAV 并在结束后 `delete_all` 自动清空本地磁盘（亦保留 `--bt-engine aria2` 用于单种子远大于整盘时的 `--select-file` 切片模式）。
 - **BT 防 Abuse 出口绑定 + 自动 TrackersList**：
   - 支持指定出口网卡或 IP（如 WireGuard / Cloudflare WARP `wg0` / `warp` / `tun0` 或 IPv6 出口），默认开启 IPv6 与强制协议加密，支持 `--require-egress` 强保护（出口掉线时拒绝启动）；
   - 内置 [trackerslist.com](https://trackerslist.com/#/zh) 自动拉取、镜像回退与 24h 本地缓存。
@@ -149,7 +149,9 @@ hfsync/
 ├── main.py            # Hugging Face 同步底层入口
 ├── transfer.py        # HF aria2c 流水线 + 零磁盘流式直传 + 多 WebDAV 并发引擎
 ├── http_transfer.py   # 通用 HTTP/HTTPS 多线程下载 + 多 WebDAV 上传引擎
-├── bt_transfer.py     # 低磁盘 BT/磁力分批下载 + 防 Abuse 出口隔离引擎
+├── bt_transfer.py     # 无头 BitComet (bitcometd) + aria2 切片双引擎 BT 自动上传
+├── bitcomet_client.py # BitComet WebUI v2 JSON API (RNCryptor v3 认证 + Tracker 注入)
+├── bt_egress_guard.py # 双栈单协议 IPv4/IPv6 防火墙隔离与自动恢复引擎
 ├── trackers.py        # trackerslist.com 自动拉取、镜像回退与缓存模块
 ├── hf_client.py       # Hugging Face Hub REST API 与 302 鉴权剥离客户端
 ├── webdav_client.py   # WebDAV 客户端（递归 MKCOL / HEAD+PROPFIND / 流式 PUT）

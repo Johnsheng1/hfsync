@@ -38,6 +38,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "retries": 5,
     "temp_dir": "",
     "bt": {
+        "engine": "bitcomet",
+        "bitcomet_url": "",
+        "bitcomet_user": "admin",
+        "bitcomet_pass": "",
+        "bitcomet_token": "",
         "interface": "",
         "proxy": "",
         "ip_mode": "dual",
@@ -802,6 +807,11 @@ def cmd_bt_config(args: argparse.Namespace) -> int:
     bt_cfg = cfg.setdefault("bt", dict(DEFAULT_CONFIG["bt"]))
     changed = False
     updates = {
+        "engine": args.engine,
+        "bitcomet_url": args.bitcomet_url,
+        "bitcomet_user": args.bitcomet_user,
+        "bitcomet_pass": args.bitcomet_pass,
+        "bitcomet_token": args.bitcomet_token,
         "interface": args.interface,
         "proxy": args.proxy,
         "ip_mode": args.ip_mode,
@@ -824,8 +834,13 @@ def cmd_bt_config(args: argparse.Namespace) -> int:
             changed = True
     if changed:
         save_config(cfg)
-        print(f"BT 防 Abuse 与 Tracker 配置已保存到 {CONFIG_FILE}")
-    print(json.dumps(bt_cfg, indent=2, ensure_ascii=False))
+        print(f"BT 下载器 / 防 Abuse 与 Tracker 配置已保存到 {CONFIG_FILE}")
+    masked = dict(bt_cfg)
+    if masked.get("bitcomet_pass"):
+        masked["bitcomet_pass"] = _mask_secret(str(masked["bitcomet_pass"]))
+    if masked.get("bitcomet_token"):
+        masked["bitcomet_token"] = _mask_secret(str(masked["bitcomet_token"]), keep=4)
+    print(json.dumps(masked, indent=2, ensure_ascii=False))
     return 0
 
 
@@ -891,6 +906,12 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
         else policy["safety_margin_mb"]
     )
 
+    bt_engine = args.bt_engine or bt_cfg.get("engine", "bitcomet")
+    bitcomet_url = args.bitcomet_url if args.bitcomet_url is not None else bt_cfg.get("bitcomet_url", "")
+    bitcomet_user = args.bitcomet_user if args.bitcomet_user is not None else bt_cfg.get("bitcomet_user", "admin")
+    bitcomet_pass = args.bitcomet_pass if args.bitcomet_pass is not None else bt_cfg.get("bitcomet_pass", "")
+    bitcomet_token = args.bitcomet_token if args.bitcomet_token is not None else bt_cfg.get("bitcomet_token", "")
+
     bt_interface = args.bt_interface if args.bt_interface is not None else bt_cfg.get("interface", "")
     bt_proxy = args.bt_proxy if args.bt_proxy is not None else bt_cfg.get("proxy", "")
     if args.ip_mode:
@@ -918,6 +939,8 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
         args.source,
         "--project-name",
         project_name,
+        "--bt-engine",
+        bt_engine,
         "--max-disk-mb",
         str(max_disk_mb),
         "--safety-margin-mb",
@@ -933,6 +956,14 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
         "--retries",
         str(retries),
     ]
+    if bitcomet_url:
+        cmd.extend(["--bitcomet-url", bitcomet_url])
+    if bitcomet_user:
+        cmd.extend(["--bitcomet-user", bitcomet_user])
+    if bitcomet_pass:
+        cmd.extend(["--bitcomet-pass", bitcomet_pass])
+    if bitcomet_token:
+        cmd.extend(["--bitcomet-token", bitcomet_token])
     if bt_interface:
         cmd.extend(["--bt-interface", bt_interface])
     if bt_proxy:
@@ -967,7 +998,7 @@ def cmd_bt_pull(args: argparse.Namespace) -> int:
         for t in targets
     )
     egress_desc = bt_interface or bt_proxy or "直连(未指定出口)"
-    print(f"BT 源: {project_name} -> {dest_summary}")
+    print(f"BT 源 ({bt_engine}): {project_name} -> {dest_summary}")
     print(
         f"出口/防Abuse: {egress_desc} | IP模式={ip_mode} (内核隔离={'开/自动恢复' if strict_ip and ip_mode != 'dual' else '关'}) | "
         f"加密={'强制' if require_crypto else '默认'} | 强校验出口={'是' if require_egress else '否'}"
@@ -1226,6 +1257,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_bt_pull.add_argument("--name", default=None, help="自定义远端项目子目录名称")
     p_bt_pull.add_argument("--remote-dir", default=None)
     p_bt_pull.add_argument("--remote-base", default=None)
+    p_bt_pull.add_argument("--bt-engine", choices=["bitcomet", "aria2"], default=None, help="BT 下载引擎: bitcomet (默认，无头 bitcometd) / aria2 (分批切片备用)")
+    p_bt_pull.add_argument("--bitcomet-url", default=None, help="已有 bitcometd WebUI 地址，如 http://127.0.0.1:10113（留空则自动托管拉起 bitcometd）")
+    p_bt_pull.add_argument("--bitcomet-user", default=None)
+    p_bt_pull.add_argument("--bitcomet-pass", default=None)
+    p_bt_pull.add_argument("--bitcomet-token", default=None)
     p_bt_pull.add_argument("--bt-interface", default=None, help="指定 BT 出口网卡或 IP，如 wg0 / warp / tun0（防 Abuse）")
     p_bt_pull.add_argument("--bt-proxy", default=None, help="指定 BT 代理，如 http://127.0.0.1:7890")
     p_bt_pull.add_argument("--ip-mode", choices=["dual", "ipv4", "ipv6"], default=None, help="BT IP 协议栈模式: dual(双栈) / ipv4(仅IPv4，禁IPv6) / ipv6(仅IPv6，禁IPv4)")
@@ -1250,7 +1286,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_bt_pull.add_argument("--dry-run", action="store_true")
     p_bt_pull.set_defaults(func=cmd_bt_pull)
 
-    p_bt_cfg = bt_sub.add_parser("config", help="查看或保存默认 BT 出口防 Abuse 与 TrackersList 配置")
+    p_bt_cfg = bt_sub.add_parser("config", help="查看或保存默认 BT 引擎 (BitComet/aria2)、出口防 Abuse 与 TrackersList 配置")
+    p_bt_cfg.add_argument("--engine", choices=["bitcomet", "aria2"], default=None, help="默认 BT 引擎 (默认: bitcomet)")
+    p_bt_cfg.add_argument("--bitcomet-url", default=None, help="外部 bitcometd WebUI 地址（留空表示自动拉起托管实例）")
+    p_bt_cfg.add_argument("--bitcomet-user", default=None)
+    p_bt_cfg.add_argument("--bitcomet-pass", default=None)
+    p_bt_cfg.add_argument("--bitcomet-token", default=None)
     p_bt_cfg.add_argument("--interface", default=None, help="默认 BT 出口网卡/IP（如 wg0 / warp / tun0，设 '' 清空）")
     p_bt_cfg.add_argument("--proxy", default=None, help="默认 BT 代理 URL")
     p_bt_cfg.add_argument("--ip-mode", choices=["dual", "ipv4", "ipv6"], default=None, help="默认 IP 模式: dual / ipv4(禁IPv6) / ipv6(禁IPv4)")
